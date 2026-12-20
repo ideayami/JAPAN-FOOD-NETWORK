@@ -1,0 +1,265 @@
+import './style.css';
+
+const app = document.querySelector<HTMLDivElement>('#app');
+if (!app) throw new Error('#app が見つかりません');
+
+const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
+const PRODUCERS = ['農業生産者','畜産事業者','漁業・水産事業者','生産法人','農業協同組合','漁業協同組合','直売所','地域ブランド'];
+const FOODS = ['農産物','畜産物','水産物','加工食品','冷凍食品','飲料','調味料','食品原材料','地域特産品','伝統食品'];
+const PROCESSORS = ['食品加工会社','食品メーカー','OEM・ODM対応','小ロット製造','冷凍・冷蔵加工','乾燥・粉末加工','発酵・醸造','食品包装','食品検査機関'];
+const DISTRIBUTION = ['食品卸売業者','食品商社','食品物流会社','冷蔵倉庫','冷凍倉庫','共同配送','食品販売店','直売所','飲食店','食品EC事業者'];
+const LOSS = ['規格外農産物','余剰食品','フードバンク','フードドライブ','食品副産物','食品再資源化事業者','食品ロス削減事例'];
+
+const SOURCES = [
+  { name: '農林水産省', url: 'https://www.maff.go.jp/', note: '食料・食品産業の公式情報' },
+  { name: '消費者庁', url: 'https://www.caa.go.jp/', note: '食品表示・食品ロスの公式情報' },
+  { name: '環境省', url: 'https://www.env.go.jp/', note: '食品リサイクルの公式情報' },
+  { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '食品産業統計' },
+];
+
+interface Bookmark { title: string; kind: string; note: string }
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+app.innerHTML = `
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="site-logo" href="#/">JAPAN FOOD NETWORK</a>
+      <nav class="site-nav" aria-label="メインナビゲーション">
+        <a href="#/">トップ</a>
+        <a href="#/producers">生産者</a>
+        <a href="#/foods">食品・食材</a>
+        <a href="#/processors">食品加工</a>
+        <a href="#/distribution">卸売・物流・販売</a>
+        <a href="#/loss">食品ロス</a>
+        <a href="#/regions">地域別</a>
+        <a href="#/bookmarks">ブックマーク</a>
+        <a href="#/ai">AI食相談</a>
+        <a href="#/sources">データソース</a>
+        <a href="#/about">運用方針</a>
+      </nav>
+    </div>
+  </header>
+  <main id="page-root" class="site-main"></main>
+  <footer class="site-footer">
+    <p>JAPAN FOOD NETWORK — 全国生産・食品加工・流通・販売・消費統合プラットフォーム</p>
+    <p>開発・運用は完全無料です。出典・更新日時を表示します。</p>
+  </footer>`;
+const rootElement = app.querySelector<HTMLElement>('#page-root');
+if (!rootElement) throw new Error('#page-root が見つかりません');
+const root: HTMLElement = rootElement;
+
+function notice(): HTMLElement {
+  return el('p', 'lead', '食品の安全性をAIが保証しません。アレルゲンや原産地を推測で補完せず、回収情報は公式発表を優先します。初期段階では決済や契約の仲介は扱いません。');
+}
+
+function loadBookmarks(): Bookmark[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('japan-food-network:bookmarks') ?? '[]') as Bookmark[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+function sourceCards(): HTMLElement {
+  const grid = el('div', 'card-grid');
+  for (const source of SOURCES) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', '公式ページを開く');
+    link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：公式ページへのリンク（自動取得は利用条件確認後に段階実装）'), link);
+    grid.append(card);
+  }
+  return grid;
+}
+
+function renderHome(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '日本の食を、生産から消費までつなぐ'), notice());
+  const grid = el('div', 'card-grid');
+  const cards: Array<[string, string, string]> = [
+    ['生産者・産地検索', '農業・畜産・水産の生産者', '#/producers'],
+    ['食品・食材検索', '食品・原材料・地域特産品', '#/foods'],
+    ['食品加工会社検索', '加工・OEM・小ロット製造', '#/processors'],
+    ['卸売・物流・販売検索', '卸売・物流・販売店・飲食店', '#/distribution'],
+    ['食品ロス・資源循環', '規格外農産物・フードバンク', '#/loss'],
+    ['地域別食品産業情報', '47都道府県の食品産業', '#/regions'],
+    ['ブックマーク', '事業者・食品を保存（このブラウザ内）', '#/bookmarks'],
+    ['AI食相談', '調達・マッチング候補の整理補助', '#/ai'],
+    ['データソース', '公的情報源と利用条件', '#/sources'],
+    ['運用方針', '食品安全配慮と無料運用', '#/about'],
+  ];
+  for (const [title, text, href] of cards) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', '開く');
+    link.href = href;
+    card.append(el('h3', '', title), el('p', '', text), link);
+    grid.append(card);
+  }
+  page.append(grid);
+  root.replaceChildren(page);
+}
+
+function categorySearch(title: string, lead: string, items: string[], placeholder: string): void {
+  const page = el('section', '');
+  page.append(el('h1', '', title), notice(), el('p', '', lead));
+  const search = el('input', 'input');
+  search.placeholder = placeholder;
+  search.setAttribute('aria-label', placeholder);
+  const list = el('div', 'card-grid');
+  const sources = sourceCards();
+  const draw = () => {
+    list.replaceChildren();
+    const q = search.value.trim();
+    for (const item of items.filter((i) => !q || i.includes(q))) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', item), el('p', '', '事業者・商品情報：未取得（公式ページで確認）'),
+        el('p', 'meta', '出典・更新日時：未確認。公開情報と自己申告情報を区別します。'));
+      list.append(card);
+    }
+    if (!list.children.length) list.append(el('p', '', '該当する項目がありません。'));
+    for (const card of Array.from(sources.children) as HTMLElement[]) {
+      card.style.display = !q || (card.textContent ?? '').includes(q) ? '' : 'none';
+    }
+  };
+  search.addEventListener('input', draw);
+  draw();
+  page.append(search, list, sources);
+  root.replaceChildren(page);
+}
+
+function renderRegions(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '地域別食品産業情報'), notice(),
+    el('p', '', '地域の食品産業は公表統計に基づいて表示し、古い営業状況・価格・在庫を最新情報として扱いません。'));
+  const search = el('input', 'input');
+  search.placeholder = '都道府県名で検索';
+  search.setAttribute('aria-label', '都道府県名で検索');
+  const list = el('div', 'card-grid');
+  const draw = () => {
+    list.replaceChildren();
+    for (const pref of PREFECTURES.filter((p) => p.includes(search.value.trim()))) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', pref), el('p', '', '生産者・加工・販売情報：未取得（公式ページで確認）'));
+      list.append(card);
+    }
+    if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
+  };
+  search.addEventListener('input', draw);
+  draw();
+  page.append(search, list);
+  root.replaceChildren(page);
+}
+
+function renderBookmarks(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', 'ブックマーク・調査メモ'), notice(),
+    el('p', '', 'ブックマークはこのブラウザ内にのみ保存されます。非公開の取引情報や個人住所は登録しないでください。'));
+  const key = 'japan-food-network:bookmarks';
+  let items = loadBookmarks();
+  const card = el('div', 'card');
+  const draw = () => {
+    card.replaceChildren();
+    if (!items.length) card.append(el('p', '', 'ブックマークはまだありません。'));
+    for (const item of items) {
+      const row = el('div', 'row task-row');
+      const del = el('button', 'button secondary', '削除');
+      del.type = 'button';
+      del.addEventListener('click', () => {
+        if (!window.confirm(`「${item.title}」を削除しますか？`)) return;
+        items = items.filter((x) => x !== item);
+        localStorage.setItem(key, JSON.stringify(items));
+        draw();
+      });
+      row.append(el('span', '', `${item.title}／種類：${item.kind}／メモ：${item.note || '未入力'}`), del);
+      card.append(row);
+    }
+  };
+  draw();
+  const form = el('form', 'form');
+  const title = el('input', 'input'); title.required = true; title.placeholder = '事業者・食品の名称';
+  const kind = el('select', 'input');
+  for (const k of ['生産者', '食品', '加工会社', '卸売・物流', '販売店', 'その他']) {
+    const opt = el('option', '', k); opt.value = k; kind.append(opt);
+  }
+  const note = el('input', 'input'); note.placeholder = 'メモ・公式URL';
+  const add = el('button', 'button', '保存する'); add.type = 'submit';
+  form.append(title, kind, note, add);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    items.unshift({ title: title.value.trim(), kind: kind.value, note: note.value.trim() });
+    localStorage.setItem(key, JSON.stringify(items));
+    draw();
+    form.reset();
+  });
+  page.append(card, form);
+  root.replaceChildren(page);
+}
+
+function renderAi(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', 'AI食相談'), notice(),
+    el('p', '', 'AIは取引先候補を提示するだけとし、契約成立や品質適合を保証しません。価格・在庫・供給量を推測で確定しません。'));
+  const form = el('form', 'form');
+  const input = el('input', 'input');
+  input.required = true;
+  input.placeholder = '相談を入力（例：小ロット加工できる会社を探したい）';
+  input.setAttribute('aria-label', '食の相談');
+  const button = el('button', 'button', '案内文を作成'); button.type = 'submit';
+  const result = el('div', 'card');
+  result.append(el('p', '', '相談を入力すると、確認項目の整理と、ブラウザ版AIへ貼り付けるための指示文を作成します。'));
+  form.append(input, button);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const q = input.value.trim();
+    result.replaceChildren(
+      el('h3', '', '確認項目の整理（AI参考・未確認）'),
+      el('p', '', `相談内容：${q}`),
+      el('p', '', '確認すること：品目、所在地、供給時期、対応加工方法、対応地域、取引規模、輸送条件、認証・品質条件、公式情報の更新日。'),
+      el('p', 'meta', '以下の指示文をブラウザ版AIに貼り付けると、候補整理の補助に使えます。安全性や契約成立を保証させないでください。'),
+      el('p', '', `次の食に関する相談について、調達・マッチング候補の確認項目と整理だけを行ってください。食品の安全性や価格・在庫を断定せず、公式情報で確認すべき点を明示してください。相談：${q}`),
+    );
+  });
+  page.append(form, result);
+  root.replaceChildren(page);
+}
+
+function renderSources(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', 'データソース・更新状況'), notice(),
+    el('p', '', '農林水産省、消費者庁、環境省、自治体の公開情報を優先して調査します。利用規約とライセンスを確認し、無断スクレイピングはしません。'),
+    sourceCards());
+  root.replaceChildren(page);
+}
+
+function renderAbout(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '運用方針'),
+    el('p', 'lead', '開発・運用は完全無料です。有料API・従量課金・自動アップグレード・自動チャージは禁止し、無料枠を超えた場合は処理を停止します。'),
+    el('p', '', '食品の安全性・保存状態・期限を確認できない食品は、譲渡や販売の対象として扱いません。'),
+    el('p', '', '法的確認が必要な取引・仲介機能は、確認が完了するまで公開しません。'));
+  root.replaceChildren(page);
+}
+
+function route(): void {
+  const hash = location.hash;
+  if (hash.startsWith('#/producers')) categorySearch('生産者・産地検索', '生産量や在庫量などの機密情報は、事業者本人が公開を選択した場合のみ取り扱います。', PRODUCERS, '生産者で検索（例：漁業）');
+  else if (hash.startsWith('#/foods')) categorySearch('食品・食材検索', '用途・加工方法・原材料・産地・供給時期から検索できる構造を目指します。', FOODS, '食品で検索（例：水産物）');
+  else if (hash.startsWith('#/processors')) categorySearch('食品加工・製造ネットワーク', '事業者が公開した対応可能な加工内容を中心に掲載します。', PROCESSORS, '加工で検索（例：OEM）');
+  else if (hash.startsWith('#/distribution')) categorySearch('卸売・物流・販売ネットワーク', '温度管理や輸送品質は、事業者の申告内容と確認済み情報を区別します。', DISTRIBUTION, '流通で検索（例：冷蔵）');
+  else if (hash.startsWith('#/loss')) categorySearch('食品ロス・資源循環', '食品の安全性・保存状態・期限を確認できない場合は、譲渡や販売の対象として扱いません。', LOSS, '食品ロスで検索（例：フードバンク）');
+  else if (hash.startsWith('#/regions')) renderRegions();
+  else if (hash.startsWith('#/bookmarks')) renderBookmarks();
+  else if (hash.startsWith('#/ai')) renderAi();
+  else if (hash.startsWith('#/sources')) renderSources();
+  else if (hash.startsWith('#/about')) renderAbout();
+  else renderHome();
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener('hashchange', route);
+route();
