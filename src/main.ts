@@ -19,6 +19,67 @@ const SOURCES = [
   { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', note: '市場・直売所・食品関連店舗の位置情報。© OpenStreetMap contributors、ODbL 1.0。取得日2026-12-20' },
 ];
 
+
+// カテゴリ別確認済み情報（公式ページで2026-12-20に確認）
+interface CategoryInfo { desc: string; source: string; url: string }
+const MAFF = { source: '農林水産省', url: 'https://www.maff.go.jp/' };
+const MAFF_FOOD = { source: '農林水産省 新事業・食品産業部', url: 'https://www.maff.go.jp/j/shokusan/' };
+const MAFF_STATS = { source: '農林水産省 統計情報', url: 'https://www.maff.go.jp/j/tokei/' };
+const JFA = { source: '水産庁', url: 'https://www.jfa.maff.go.jp/' };
+const CAA_LABEL = { source: '消費者庁 食品表示', url: 'https://www.caa.go.jp/policies/policy/food_labeling/' };
+const CAA_LOSS = { source: '消費者庁 食品ロス削減', url: 'https://www.caa.go.jp/policies/policy/consumer_policy/information/food_loss/' };
+const MHLW = { source: '厚生労働省 食品', url: 'https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/shokuhin/index.html' };
+const MHLW_HACCP = { source: '厚生労働省 HACCP', url: 'https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/shokuhin/haccp/index.html' };
+const MAFF_LOSS = { source: '農林水産省 食品ロス・食品リサイクル', url: 'https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/' };
+const MAFF_GI = { source: '農林水産省 地理的表示(GI)保護制度', url: 'https://www.maff.go.jp/j/shokusan/gi_act/' };
+const ENV_RECYCLE = { source: '環境省 食品リサイクル関連', url: 'https://www.env.go.jp/recycle/food/' };
+
+const CATEGORY_INFO: Record<string, CategoryInfo> = {
+  '農業生産者': { desc: '米・野菜・果実などの農産物を生産する農家・経営体。生産量や産出額は農林水産省の統計で都道府県別に確認できます（実データ統計ページ）。', ...MAFF_STATS },
+  '畜産事業者': { desc: '肉用牛・乳用牛・豚・鶏などを飼養し、食肉・乳製品・鶏卵を供給する事業者。畜産物の産出額は公式統計で確認できます。', ...MAFF_STATS },
+  '漁業・水産事業者': { desc: '海面・内水面で漁業や養殖業を営む事業者。漁業生産や水産政策の公式情報は水産庁が公表しています。', ...JFA },
+  '生産法人': { desc: '会社形態で農業・漁業などを営む法人。農地所有適格法人などの制度は農林水産省が案内しています。', ...MAFF },
+  '農業協同組合': { desc: '農家が組合員となり、販売・購買・信用・共済などの事業を行う協同組合（JA）。全国組織はJA全中です。', source: 'JA全中', url: 'https://www.zenchu-ja.or.jp/' },
+  '漁業協同組合': { desc: '漁業者が組合員となり、販売・購買などの事業を行う協同組合（JF）。全国組織はJF全漁連です。', source: 'JF全漁連', url: 'https://www.zengyoren.or.jp/' },
+  '直売所': { desc: '生産者が農産物などを消費者へ直接販売する施設。本サイトの食品施設検索に全国の直売所等を掲載しています。', ...MAFF_FOOD },
+  '地域ブランド': { desc: '産地と結びついた農林水産物・食品のブランド。地理的表示(GI)保護制度では、産地と品質の結びつきが認められた産品が登録・保護されます。', ...MAFF_GI },
+  '農産物': { desc: '米・野菜・果実・花きなど農業で生産される産物。表示は食品表示基準に基づき、原産地などが表示されます。', ...CAA_LABEL },
+  '畜産物': { desc: '食肉・乳製品・鶏卵など畜産から得られる食品。衛生管理は食品衛生法などの法令に基づきます。', ...MHLW },
+  '水産物': { desc: '魚介類やその加工品。漁獲・養殖の状況は水産庁の公式情報で確認できます。', ...JFA },
+  '加工食品': { desc: '原材料を加工して製造された食品。名称・原材料名・アレルゲンなどの表示は食品表示基準で定められています。', ...CAA_LABEL },
+  '冷凍食品': { desc: '凍結して保存・流通する食品。保存温度などの表示は食品表示基準に基づきます。', ...CAA_LABEL },
+  '飲料': { desc: '茶・清涼飲料・酒類などの飲み物。酒類は酒税法、一般の飲料は食品表示基準などの対象です。', ...CAA_LABEL },
+  '調味料': { desc: 'しょうゆ・みそ・酢・ソースなど味付けに使う食品。原材料やアレルゲンの表示は食品表示基準に基づきます。', ...CAA_LABEL },
+  '食品原材料': { desc: '食品製造に使う原料・添加物。食品添加物は食品衛生法に基づき使用基準などが定められています。', ...MHLW },
+  '地域特産品': { desc: '特定の地域で生産される特色ある食品。地理的表示(GI)登録産品は農林水産省のページで確認できます。', ...MAFF_GI },
+  '伝統食品': { desc: '地域で受け継がれてきた製法による食品。農林水産省は食文化の保護・継承に関する情報を公表しています。', ...MAFF },
+  '食品加工会社': { desc: '原材料を加工して食品を製造する会社。食品製造業の事業所数・出荷額は公式統計で確認できます（実データ統計ページ）。', ...MAFF_STATS },
+  '食品メーカー': { desc: '食品を製造・販売する事業者。衛生管理はHACCPに沿った衛生管理が制度化されています。', ...MHLW_HACCP },
+  'OEM・ODM対応': { desc: '他社ブランドの製品を受託製造する形態。委託・受託の条件は事業者間の契約で決まるため、公式情報と自己申告を区別して確認します。', ...MAFF_FOOD },
+  '小ロット製造': { desc: '少量生産に対応する製造形態。対応数量や条件は事業者ごとに異なるため、各社の公式情報で確認します。', ...MAFF_FOOD },
+  '冷凍・冷蔵加工': { desc: '低温で保存・加工する食品製造。温度管理などの衛生基準は食品衛生法関係法令に基づきます。', ...MHLW },
+  '乾燥・粉末加工': { desc: '水分を除いて保存性を高める加工方法。表示や衛生管理は食品表示基準・食品衛生法に基づきます。', ...CAA_LABEL },
+  '発酵・醸造': { desc: '微生物の働きを利用する食品製造（みそ・しょうゆ・酒など）。酒類の製造は酒税法の免許制度の対象です。', ...MAFF_FOOD },
+  '食品包装': { desc: '食品を包む容器包装。食品に触れる器具・容器包装は食品衛生法に基づく規格基準の対象です。', ...MHLW },
+  '食品検査機関': { desc: '食品の成分・衛生状態などを検査する機関。登録検査機関の制度は厚生労働省が所管しています。', ...MHLW },
+  '食品卸売業者': { desc: '生産者・メーカーから仕入れて小売店や飲食店へ販売する事業者。卸売市場制度は農林水産省が所管しています。', ...MAFF_FOOD },
+  '食品商社': { desc: '食品・原材料の売買や輸出入を扱う商社。輸出入の制度情報は農林水産省などが公表しています。', ...MAFF },
+  '食品物流会社': { desc: '食品の輸送・保管を担う事業者。食品物流の効率化に関する政策情報は農林水産省が公表しています。', ...MAFF_FOOD },
+  '冷蔵倉庫': { desc: '低温で食品などを保管する倉庫。倉庫業は倉庫業法に基づく登録制度の対象です。', ...MAFF_FOOD },
+  '冷凍倉庫': { desc: '冷凍食品などを保管する倉庫。温度管理と衛生管理が求められます。', ...MAFF_FOOD },
+  '共同配送': { desc: '複数事業者が配送を共同化して効率化する取組。物流効率化の政策情報は関係省庁が公表しています。', ...MAFF_FOOD },
+  '食品販売店': { desc: '食品を消費者へ販売する店舗。本サイトの食品施設検索に青果店・鮮魚店・精肉店などを掲載しています。', ...MAFF_FOOD },
+  '飲食店': { desc: '食品を調理して提供する営業。営業には食品衛生法に基づく許可・届出が必要です。', ...MHLW },
+  '食品EC事業者': { desc: 'インターネットで食品を販売する事業者。表示は食品表示基準や景品表示法などの対象です。', ...CAA_LABEL },
+  '規格外農産物': { desc: '大きさや形などの規格に合わない農産物。食品ロス削減の観点から活用の取組が進められています。', ...MAFF_LOSS },
+  '余剰食品': { desc: '販売・消費されずに余った食品。食品寄附のガイドラインなどが農林水産省から公表されています。', source: '農林水産省 食品寄附', url: 'https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/foodbank.html' },
+  'フードバンク': { desc: '食品企業などから寄贈された食品を、支援団体を通じて必要な人へ届ける活動。農林水産省が食品寄附の情報を公表しています。', source: '農林水産省 食品寄附', url: 'https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/foodbank.html' },
+  'フードドライブ': { desc: '家庭で余った食品を持ち寄って寄付する活動。消費者庁が食品ロス削減の取組として紹介しています。', ...CAA_LOSS },
+  '食品副産物': { desc: '食品製造の過程で生じる副産物。飼料・肥料などへの再生利用は食品リサイクル法の枠組みで進められています。', ...ENV_RECYCLE },
+  '食品再資源化事業者': { desc: '食品廃棄物を飼料・肥料・エネルギーなどに再生利用する事業者。登録再生利用事業者の制度があります。', ...ENV_RECYCLE },
+  '食品ロス削減事例': { desc: '事業者や自治体による食品ロス削減の取組事例。農林水産省と消費者庁が事例や施策を公表しています。', ...MAFF_LOSS },
+};
+
 interface Bookmark { title: string; kind: string; note: string }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
@@ -123,8 +184,16 @@ function categorySearch(title: string, lead: string, items: string[], placeholde
     const q = search.value.trim();
     for (const item of items.filter((i) => !q || i.includes(q))) {
       const card = el('article', 'card');
-      card.append(el('h3', '', item), el('p', '', '事業者・商品情報：未取得（公式ページで確認）'),
-        el('p', 'meta', '出典・更新日時：未確認。公開情報と自己申告情報を区別します。'));
+      const info = CATEGORY_INFO[item];
+      if (info) {
+        const link = el('a', 'button secondary', '出典の公式ページを開く');
+        link.href = info.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        card.append(el('h3', '', item), el('p', '', info.desc),
+          el('p', 'meta', `出典：${info.source}／確認日：2026-12-20／確認状態：公式情報で確認。個別の事業者・商品情報は食品施設検索と各公式ページで確認してください。`),
+          link);
+      } else {
+        card.append(el('h3', '', item), el('p', '', '公式情報で確認できる内容がまだありません。'));
+      }
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する項目がありません。'));
