@@ -1,0 +1,20 @@
+{
+ "retrievedAt": "2026-12-20",
+ "total": 10979,
+ "chunks": 3,
+ "categories": {
+  "ワイナリー": 73,
+  "健康食品店": 136,
+  "市場": 566,
+  "惣菜・デリ": 2426,
+  "精肉店": 2094,
+  "蒸留所": 43,
+  "農産物直売所・農場直売": 1104,
+  "醸造所（ビール等）": 138,
+  "青果店": 2162,
+  "鮮魚店": 2237
+ },
+ "source": "OpenStreetMap contributors（Overpass APIで取得。amenity=marketplace、shop=farm/greengrocer/butcher/seafood/deli/health_food、craft=brewery/winery/distillery、名称があるもの。日本国内のみ）",
+ "license": "Open Database License (ODbL) 1.0。© OpenStreetMap contributors",
+ "note": "利用者投稿データのため、営業状況・営業時間・住所は未確認の場合があります。来訪前に公式情報で確認してください。食品の安全性や原産地を保証・推測しません。"
+}
