@@ -16,6 +16,9 @@ const SOURCES = [
   { name: '環境省', url: 'https://www.env.go.jp/', note: '食品リサイクルの公式情報' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '食品産業統計' },
   { name: '農林水産省 第99次農林水産省統計表', url: 'https://www.maff.go.jp/j/tokei/kikaku/nenji/99nennji/index.html', note: '都道府県別農業産出額（2023年）・食品製造業の構造を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20' },
+  { name: '農林水産省 地理的表示（GI）登録産品一覧', url: 'https://www.maff.go.jp/j/shokusan/gi_act/register/index.html', note: 'GI登録産品176件を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20' },
+  { name: '総務省統計局 統計ダッシュボード', url: 'https://dashboard.e-stat.go.jp/', note: '食料自給率・飲食料品小売店数・食品営業施設数など24指標11,018件を実データとして組み込み済み。公共データ利用規約（PDL1.0）、取得日2026-12-20' },
+  { name: 'data.go.jp（e-Govデータポータル）', url: 'https://data.e-gov.go.jp/data/', note: '食品関連データセットのカタログ122件（メタデータのみ）。本体の利用条件は個別確認が必要。取得日2026-12-20' },
   { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', note: '市場・直売所・食品関連店舗の位置情報。© OpenStreetMap contributors、ODbL 1.0。取得日2026-12-20' },
 ];
 
@@ -102,6 +105,7 @@ app.innerHTML = `
         <a href="#/loss">食品ロス</a>
         <a href="#/data">実データ統計</a>
         <a href="#/facilities">食品施設検索</a>
+        <a href="#/extra">GI産品・食料統計</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/ai">AI食相談</a>
@@ -155,6 +159,7 @@ function renderHome(): void {
     ['地域別食品産業情報', '47都道府県の食品産業', '#/regions'],
     ['実データ統計', '都道府県別農業産出額・食品製造業統計（農林水産省）', '#/data'],
     ['食品施設検索', '市場・直売所・青果店・鮮魚店など全国の食品関連施設', '#/facilities'],
+    ['GI産品・食料統計', '地理的表示（GI）登録産品176件、食料自給率など公式統計24指標、食品関連データセット122件', '#/extra'],
     ['ブックマーク', '事業者・食品を保存（このブラウザ内）', '#/bookmarks'],
     ['AI食相談', '調達・マッチング候補の整理補助', '#/ai'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
@@ -464,6 +469,102 @@ async function renderFacilities(): Promise<void> {
 }
 
 
+interface GiProduct { number: number; name: string; area: string; registered: string; url: string }
+interface ExtraIndicator { code: string; name: string; unit: string; stat: string }
+interface ExtraDataset { title: string; organization: string | null; license: string | null; modified: string; url: string; notes: string }
+interface ExtraMeta {
+  meta: Record<string, string>; giProducts: GiProduct[]; indicators: ExtraIndicator[];
+  regions: string[]; datasets: ExtraDataset[]; chunks: string[]; recordTotal: number;
+  counts: { gi: number; indicators: number; records: number; datasets: number };
+}
+type ExtraRecord = [number, number, number, number, number, number];
+let extraCache: { meta: ExtraMeta; records: ExtraRecord[] } | null = null;
+
+async function renderExtra(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', 'GI産品・食料統計（実データ）'), notice(), el('p', '', 'データを読み込んでいます…'));
+  root.replaceChildren(page);
+  let meta: ExtraMeta; let records: ExtraRecord[];
+  try {
+    if (!extraCache) {
+      const m = await (await fetch('./data/extra-meta.json')).json() as ExtraMeta;
+      const parts = await Promise.all(m.chunks.map(c => fetch(`./data/${c}`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<ExtraRecord[]>; })));
+      extraCache = { meta: m, records: parts.flat() };
+    }
+    meta = extraCache.meta; records = extraCache.records;
+  } catch { page.append(el('p', '', 'データを取得できませんでした（未取得）。時間をおいて再度お試しください。')); return; }
+  const md = meta.meta;
+  page.replaceChildren(el('h1', '', 'GI産品・食料統計（実データ）'), notice());
+  page.append(el('p', 'meta', `地理的表示（GI）登録産品${meta.counts.gi}件／公式統計${meta.counts.indicators}指標・${meta.counts.records.toLocaleString('ja-JP')}件／食品関連データセット${meta.counts.datasets}件。取得日：${md.retrievedAt}`));
+
+  page.append(el('h2', '', '地理的表示（GI）登録産品'));
+  page.append(el('p', 'meta', `出典：${md.giSource}／利用条件：${md.giLicense} ${md.giNote}`));
+  const giSearch = el('input', 'input'); giSearch.placeholder = '産品名・都道府県で検索（例：夕張、牛、沖縄県）'; giSearch.setAttribute('aria-label', 'GI産品を検索');
+  const giBox = el('div');
+  const drawGi = () => {
+    const q = giSearch.value.trim();
+    const rows = meta.giProducts.filter(g => !q || g.name.includes(q) || g.area.includes(q));
+    const grid = el('div', 'card-grid');
+    for (const g of rows.slice(0, 100)) {
+      const card = el('article', 'card');
+      const link = el('a', 'button secondary', '公式ページを開く');
+      link.href = g.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      card.append(el('h3', '', g.name), el('p', '', `登録番号：第${g.number}号／地域：${g.area}`),
+        el('p', 'meta', `登録年月日：${g.registered}／出典：農林水産省 GI登録産品一覧`), link);
+      grid.append(card);
+    }
+    giBox.replaceChildren(el('p', 'meta', `${rows.length}件が該当${rows.length > 100 ? '（先頭100件を表示。検索で絞り込んでください）' : ''}`), grid);
+  };
+  giSearch.addEventListener('input', drawGi); drawGi();
+  page.append(giSearch, giBox);
+
+  page.append(el('h2', '', '食料・食品関連の公式統計'));
+  page.append(el('p', 'meta', `出典：${md.dashSource}／利用条件：${md.dashLicense} ${md.dashNote}`));
+  const indSel = el('select', 'input'); indSel.setAttribute('aria-label', '統計指標を選択');
+  meta.indicators.forEach((ind, i) => { const o = el('option', '', `${ind.name}（${ind.unit || '単位表示なし'}）`); o.value = String(i); indSel.append(o); });
+  const statBox = el('div');
+  const drawStat = () => {
+    const idx = Number(indSel.value); const ind = meta.indicators[idx] ?? meta.indicators[0]!;
+    const rows = records.filter(r => r[0] === idx);
+    const national = rows.filter(r => r[1] === 0).sort((a, b) => a[2] - b[2]);
+    const latestYear = Math.max(...rows.map(r => r[2]));
+    const latest = rows.filter(r => r[2] === latestYear).sort((a, b) => b[3] - a[3]);
+    const period = rows[0]?.[5] === 1 ? '年度' : '年';
+    const val = (r: ExtraRecord) => `${r[3].toLocaleString('ja-JP')}${ind.unit}${r[4] ? '（速報）' : ''}`;
+    statBox.replaceChildren(
+      el('p', 'meta', `${ind.name}／単位：${ind.unit || '表示なし'}／統計調査：${ind.stat || '表示なし'}／収録${rows.length.toLocaleString('ja-JP')}件。値がない年・地域は掲載していません。`),
+      el('h3', '', `最新${period}（${latestYear}${period}）の地域別`),
+      table(['順位', '地域', `値（${ind.unit || '単位表示なし'}）`], latest.map((r, i) => [String(i + 1), meta.regions[r[1]] ?? '地域表示なし', val(r)])),
+      el('h3', '', '全国の推移'),
+      table([period, `全国（${ind.unit || '単位表示なし'}）`], national.map(r => [`${r[2]}${period}`, val(r)])));
+  };
+  indSel.addEventListener('change', drawStat); drawStat();
+  page.append(indSel, statBox);
+
+  page.append(el('h2', '', '食品関連データセット・カタログ'));
+  page.append(el('p', 'meta', `出典：${md.catalogSource}／利用条件：${md.catalogLicense} ${md.catalogNote}`));
+  const dsSearch = el('input', 'input'); dsSearch.placeholder = 'データセット名・機関名で検索'; dsSearch.setAttribute('aria-label', 'データセットを検索');
+  const dsBox = el('div');
+  const drawDs = () => {
+    const q = dsSearch.value.trim();
+    const rows = meta.datasets.filter(d => !q || (d.title ?? '').includes(q) || (d.organization ?? '').includes(q));
+    const grid = el('div', 'card-grid');
+    for (const d of rows.slice(0, 50)) {
+      const card = el('article', 'card');
+      const link = el('a', 'button secondary', 'カタログを開く');
+      link.href = d.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      card.append(el('h3', '', d.title ?? '名称表示なし'),
+        el('p', '', `機関：${d.organization ?? '表示なし'}／更新日：${d.modified || '表示なし'}`),
+        el('p', 'meta', `ライセンス表示：${d.license ?? '表示なし（本体の利用条件は個別確認が必要）'}`), link);
+      grid.append(card);
+    }
+    dsBox.replaceChildren(el('p', 'meta', `${rows.length}件が該当${rows.length > 50 ? '（先頭50件を表示。検索で絞り込んでください）' : ''}。メタデータのみで、本体データは取り込んでいません。`), grid);
+  };
+  dsSearch.addEventListener('input', drawDs); drawDs();
+  page.append(dsSearch, dsBox);
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/producers')) categorySearch('生産者・産地検索', '生産量や在庫量などの機密情報は、事業者本人が公開を選択した場合のみ取り扱います。', PRODUCERS, '生産者で検索（例：漁業）');
@@ -473,6 +574,7 @@ function route(): void {
   else if (hash.startsWith('#/loss')) categorySearch('食品ロス・資源循環', '食品の安全性・保存状態・期限を確認できない場合は、譲渡や販売の対象として扱いません。', LOSS, '食品ロスで検索（例：フードバンク）');
   else if (hash.startsWith('#/data')) void renderData();
   else if (hash.startsWith('#/facilities')) void renderFacilities();
+  else if (hash.startsWith('#/extra')) void renderExtra();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/ai')) renderAi();

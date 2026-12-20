@@ -20,3 +20,16 @@ test('実データUIと出典表示がある', () => {
   assert.match(main, /ODbL/);
   assert.match(main, /農林水産省/);
 });
+test('GI産品・食料統計の実データがある', () => {
+  assert.match(main, /GI産品・食料統計/);
+  assert.match(main, /extra-meta\.json/);
+  const meta = JSON.parse(readFileSync(new URL('../public/data/extra-meta.json', import.meta.url), 'utf8'));
+  assert.equal(meta.counts.gi, 176);
+  assert.equal(meta.counts.records, 11018);
+  assert.equal(meta.counts.datasets, 122);
+  assert.equal(meta.giProducts.length, 176);
+  assert.ok(meta.giProducts.every(g => g.name && g.url.startsWith('https://www.maff.go.jp/')));
+  let total = 0;
+  for (const c of meta.chunks) total += JSON.parse(readFileSync(new URL(`../public/data/${c}`, import.meta.url), 'utf8')).length;
+  assert.equal(total, meta.recordTotal);
+});
