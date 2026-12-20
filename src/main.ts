@@ -15,6 +15,8 @@ const SOURCES = [
   { name: '消費者庁', url: 'https://www.caa.go.jp/', note: '食品表示・食品ロスの公式情報' },
   { name: '環境省', url: 'https://www.env.go.jp/', note: '食品リサイクルの公式情報' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '食品産業統計' },
+  { name: '農林水産省 第99次農林水産省統計表', url: 'https://www.maff.go.jp/j/tokei/kikaku/nenji/99nennji/index.html', note: '都道府県別農業産出額（2023年）・食品製造業の構造を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20' },
+  { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', note: '市場・直売所・食品関連店舗の位置情報。© OpenStreetMap contributors、ODbL 1.0。取得日2026-12-20' },
 ];
 
 interface Bookmark { title: string; kind: string; note: string }
@@ -37,6 +39,8 @@ app.innerHTML = `
         <a href="#/processors">食品加工</a>
         <a href="#/distribution">卸売・物流・販売</a>
         <a href="#/loss">食品ロス</a>
+        <a href="#/data">実データ統計</a>
+        <a href="#/facilities">食品施設検索</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/ai">AI食相談</a>
@@ -71,7 +75,7 @@ function sourceCards(): HTMLElement {
     const card = el('article', 'card');
     const link = el('a', 'button secondary', '公式ページを開く');
     link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：公式ページへのリンク（自動取得は利用条件確認後に段階実装）'), link);
+    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：利用条件を確認できたものは実データとして組み込み済み（実データ統計・食品施設検索）。その他は公式ページへのリンク'), link);
     grid.append(card);
   }
   return grid;
@@ -88,6 +92,8 @@ function renderHome(): void {
     ['卸売・物流・販売検索', '卸売・物流・販売店・飲食店', '#/distribution'],
     ['食品ロス・資源循環', '規格外農産物・フードバンク', '#/loss'],
     ['地域別食品産業情報', '47都道府県の食品産業', '#/regions'],
+    ['実データ統計', '都道府県別農業産出額・食品製造業統計（農林水産省）', '#/data'],
+    ['食品施設検索', '市場・直売所・青果店・鮮魚店など全国の食品関連施設', '#/facilities'],
     ['ブックマーク', '事業者・食品を保存（このブラウザ内）', '#/bookmarks'],
     ['AI食相談', '調達・マッチング候補の整理補助', '#/ai'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
@@ -140,11 +146,19 @@ function renderRegions(): void {
   search.placeholder = '都道府県名で検索';
   search.setAttribute('aria-label', '都道府県名で検索');
   const list = el('div', 'card-grid');
+  const agri = new Map<string, AgriRow>();
   const draw = () => {
     list.replaceChildren();
     for (const pref of PREFECTURES.filter((p) => p.includes(search.value.trim()))) {
       const card = el('article', 'card');
-      card.append(el('h3', '', pref), el('p', '', '生産者・加工・販売情報：未取得（公式ページで確認）'));
+      const r = agri.get(pref);
+      card.append(el('h3', '', pref), r
+        ? el('p', '', `農業産出額（2023年）：${fmt(r.total)}億円（米 ${fmt(r.rice)}／野菜 ${fmt(r.vegetables)}／果実 ${fmt(r.fruits)}／畜産 ${fmt(r.livestock)}）`)
+        : el('p', '', '農業産出額：読み込み中または未取得'));
+      if (r) card.append(el('p', 'meta', '出典：農林水産省「生産農業所得統計」（第99次農林水産省統計表）、取得日2026-12-20'));
+      const link = el('a', 'button secondary', '施設を検索');
+      link.href = '#/facilities';
+      card.append(link);
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -153,6 +167,7 @@ function renderRegions(): void {
   draw();
   page.append(search, list);
   root.replaceChildren(page);
+  loadStats().then(d => { for (const r of d.agriByPrefecture2023) agri.set(r.prefecture, r); draw(); }).catch(() => undefined);
 }
 
 function renderBookmarks(): void {
@@ -245,6 +260,141 @@ function renderAbout(): void {
   root.replaceChildren(page);
 }
 
+// ===== 実データ（農林水産省統計・OpenStreetMap） =====
+interface AgriRow { prefecture: string; total: number|null; crops: number|null; rice: number|null; vegetables: number|null; fruits: number|null; livestock: number|null; beef: number|null; dairy: number|null; pork: number|null; chicken: number|null; eggs: number|null; processed: number|null; income: number|null }
+interface StatsData { meta: Record<string,string>; agriByPrefecture2023: AgriRow[]; agriNationalTrend: Array<Record<string,number|null>>; foodManufacturing: Array<{industry:string; establishments:Array<number|null>; employees:Array<number|null>; shipmentsMillionYen:Array<number|null>}>; mfgYears: number[] }
+type Facility = [string,string,string,number,number,string,string];
+
+let statsCache: StatsData | null = null;
+async function loadStats(): Promise<StatsData> {
+  if (statsCache) return statsCache;
+  const res = await fetch('./data/stats.json');
+  if (!res.ok) throw new Error(`統計データ取得失敗: ${res.status}`);
+  statsCache = await res.json() as StatsData;
+  return statsCache;
+}
+function fmt(v: number|null|undefined): string { return v == null ? '未表示' : v.toLocaleString('ja-JP'); }
+function table(headers: string[], rows: string[][]): HTMLElement {
+  const wrap = el('div', 'table-wrap');
+  const t = el('table', 'data-table');
+  const thead = el('thead'); const htr = el('tr');
+  for (const h of headers) htr.append(el('th', '', h));
+  thead.append(htr);
+  const tbody = el('tbody');
+  for (const row of rows) { const tr = el('tr'); for (const c of row) tr.append(el('td', '', c)); tbody.append(tr); }
+  t.append(thead, tbody); wrap.append(t);
+  return wrap;
+}
+
+async function renderData(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '実データ統計'), notice(), el('p', '', '統計データを読み込んでいます…'));
+  root.replaceChildren(page);
+  let data: StatsData;
+  try { data = await loadStats(); } catch { page.append(el('p', '', '統計データを取得できませんでした（未取得）。時間をおいて再度お試しください。')); return; }
+  page.replaceChildren(el('h1', '', '実データ統計'), notice());
+  page.append(el('p', 'meta', `出典：${data.meta.agriSource}／取得日：${data.meta.retrievedAt}／対象：${data.meta.agriPeriod}／利用条件：${data.meta.license}`));
+
+  page.append(el('h2', '', '都道府県別農業産出額（2023年・単位：億円）'));
+  const search = el('input', 'input'); search.placeholder = '都道府県名で検索'; search.setAttribute('aria-label', '都道府県名で検索');
+  const sort = el('select', 'input');
+  const sortKeys: Array<[keyof AgriRow, string]> = [['total','農業産出額'],['rice','米'],['vegetables','野菜'],['fruits','果実'],['livestock','畜産'],['beef','肉用牛'],['dairy','乳用牛'],['pork','豚'],['eggs','鶏卵'],['income','生産農業所得']];
+  for (const [k,label] of sortKeys) { const o = el('option', '', `${label}の多い順`); o.value = k; sort.append(o); }
+  const agriBox = el('div');
+  const drawAgri = () => {
+    const q = search.value.trim();
+    const key = sort.value as keyof AgriRow;
+    const rows = data.agriByPrefecture2023.filter(r => !q || r.prefecture.includes(q))
+      .slice().sort((a,b) => ((b[key] as number|null) ?? -1) - ((a[key] as number|null) ?? -1));
+    const max = Math.max(...rows.map(r => r.total ?? 0), 1);
+    agriBox.replaceChildren(
+      el('p', 'meta', `${rows.length}都道府県を表示（全47都道府県）。秘匿・該当なしは「未表示」で、推測補完していません。`),
+      table(['順位','都道府県','農業産出額','耕種','米','野菜','果実','畜産','肉用牛','乳用牛','豚','鶏卵','加工農産物','生産農業所得','規模'],
+        rows.map((r,i) => [String(i+1), r.prefecture, fmt(r.total), fmt(r.crops), fmt(r.rice), fmt(r.vegetables), fmt(r.fruits), fmt(r.livestock), fmt(r.beef), fmt(r.dairy), fmt(r.pork), fmt(r.eggs), fmt(r.processed), fmt(r.income), '█'.repeat(Math.max(1, Math.round((r.total ?? 0)/max*20)))])));
+  };
+  search.addEventListener('input', drawAgri); sort.addEventListener('change', drawAgri); drawAgri();
+  page.append(search, sort, agriBox);
+
+  page.append(el('h2', '', '農業総産出額の全国推移（単位：億円）'));
+  page.append(table(['年','農業総産出額','耕種','米','野菜','果実','畜産'],
+    data.agriNationalTrend.map(r => [String(r.year), fmt(r.total), fmt(r.crops), fmt(r.rice), fmt(r.vegetables), fmt(r.fruits), fmt(r.livestock)])));
+  page.append(el('p', 'meta', '全国推計値です。都道府県別推計値の合計とは一致しない場合があります。'));
+
+  page.append(el('h2', '', '食品製造業の構造（事業所数・従業者数・製造品出荷額等）'));
+  page.append(el('p', 'meta', `出典：${data.meta.mfgSource}／対象：${data.meta.mfgPeriod}`));
+  const yearSel = el('select', 'input');
+  data.mfgYears.forEach((y,i) => { const o = el('option', '', `${y}年`); o.value = String(i); if (i === data.mfgYears.length-1) o.selected = true; yearSel.append(o); });
+  const mfgBox = el('div');
+  const drawMfg = () => {
+    const i = Number(yearSel.value);
+    mfgBox.replaceChildren(table(['産業区分',`事業所数（${data.mfgYears[i]}年）`,`従業者数（人）`,`製造品出荷額等（100万円）`],
+      data.foodManufacturing.map(r => [r.industry, fmt(r.establishments[i]), fmt(r.employees[i]), fmt(r.shipmentsMillionYen[i])])));
+  };
+  yearSel.addEventListener('change', drawMfg); drawMfg();
+  page.append(yearSel, mfgBox);
+  const srcLink = el('a', 'button secondary', '農林水産省の公式ページを開く');
+  srcLink.href = data.meta.agriUrl ?? ''; srcLink.target = '_blank'; srcLink.rel = 'noopener noreferrer';
+  page.append(srcLink);
+}
+
+let facilitiesCache: Facility[] | null = null;
+async function renderFacilities(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '食品施設検索（市場・直売所・食品関連店舗）'), notice(), el('p', '', '施設データを読み込んでいます…'));
+  root.replaceChildren(page);
+  let meta: { total:number; chunks:number; categories:Record<string,number>; source:string; license:string; retrievedAt:string; note:string };
+  try {
+    meta = await (await fetch('./data/facilities-meta.json')).json();
+    if (!facilitiesCache) {
+      const parts = await Promise.all(Array.from({length: meta.chunks}, (_,i) => fetch(`./data/facilities-${i}.json`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<Facility[]>; })));
+      facilitiesCache = parts.flat();
+    }
+  } catch { page.append(el('p', '', '施設データを取得できませんでした（未取得）。時間をおいて再度お試しください。')); return; }
+  const all = facilitiesCache;
+  page.replaceChildren(el('h1', '', '食品施設検索（市場・直売所・食品関連店舗）'), notice());
+  page.append(el('p', 'meta', `全${meta.total.toLocaleString('ja-JP')}件／出典：${meta.source}／利用条件：${meta.license}／取得日：${meta.retrievedAt}。${meta.note}`));
+  const search = el('input', 'input'); search.placeholder = '施設名・住所で検索（例：直売所、青森）'; search.setAttribute('aria-label', '施設名・住所で検索');
+  const cat = el('select', 'input');
+  const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; cat.append(allOpt);
+  for (const [name,count] of Object.entries(meta.categories)) { const o = el('option', '', `${name}（${count.toLocaleString('ja-JP')}件）`); o.value = name; cat.append(o); }
+  const box = el('div');
+  const pager = el('div', 'row');
+  let pageNo = 0; const PER = 50;
+  const draw = () => {
+    const q = search.value.trim();
+    const rows = all.filter(r => (!cat.value || r[1] === cat.value) && (!q || r[0].includes(q) || r[2].includes(q)));
+    const pages = Math.max(1, Math.ceil(rows.length / PER));
+    pageNo = Math.min(pageNo, pages - 1);
+    const slice = rows.slice(pageNo*PER, pageNo*PER+PER);
+    const grid = el('div', 'card-grid');
+    for (const r of slice) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', r[0]), el('p', '', `分類：${r[1]}`),
+        el('p', '', `住所：${r[2] || '未確認（地図で確認）'}`),
+        el('p', 'meta', `営業時間：${r[5] || '未確認'}／出典：OpenStreetMap（ODbL）`));
+      const map = el('a', 'button secondary', '地図で見る');
+      map.href = `https://www.openstreetmap.org/?mlat=${r[3]}&mlon=${r[4]}#map=16/${r[3]}/${r[4]}`;
+      map.target = '_blank'; map.rel = 'noopener noreferrer';
+      card.append(map);
+      if (r[6]) { const web = el('a', 'button secondary', '公式サイト'); web.href = r[6]; web.target = '_blank'; web.rel = 'noopener noreferrer'; card.append(web); }
+      grid.append(card);
+    }
+    if (!slice.length) grid.append(el('p', '', '該当する施設がありません。'));
+    box.replaceChildren(el('p', 'meta', `${rows.length.toLocaleString('ja-JP')}件が該当（${pageNo+1} / ${pages}ページ）`), grid);
+    pager.replaceChildren();
+    const prev = el('button', 'button secondary', '前へ'); prev.type = 'button'; prev.disabled = pageNo === 0;
+    prev.addEventListener('click', () => { pageNo--; draw(); window.scrollTo(0,0); });
+    const next = el('button', 'button secondary', '次へ'); next.type = 'button'; next.disabled = pageNo >= pages-1;
+    next.addEventListener('click', () => { pageNo++; draw(); window.scrollTo(0,0); });
+    pager.append(prev, el('span', '', `${pageNo+1} / ${pages}`), next);
+  };
+  search.addEventListener('input', () => { pageNo = 0; draw(); });
+  cat.addEventListener('change', () => { pageNo = 0; draw(); });
+  draw();
+  page.append(search, cat, box, pager);
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/producers')) categorySearch('生産者・産地検索', '生産量や在庫量などの機密情報は、事業者本人が公開を選択した場合のみ取り扱います。', PRODUCERS, '生産者で検索（例：漁業）');
@@ -252,6 +402,8 @@ function route(): void {
   else if (hash.startsWith('#/processors')) categorySearch('食品加工・製造ネットワーク', '事業者が公開した対応可能な加工内容を中心に掲載します。', PROCESSORS, '加工で検索（例：OEM）');
   else if (hash.startsWith('#/distribution')) categorySearch('卸売・物流・販売ネットワーク', '温度管理や輸送品質は、事業者の申告内容と確認済み情報を区別します。', DISTRIBUTION, '流通で検索（例：冷蔵）');
   else if (hash.startsWith('#/loss')) categorySearch('食品ロス・資源循環', '食品の安全性・保存状態・期限を確認できない場合は、譲渡や販売の対象として扱いません。', LOSS, '食品ロスで検索（例：フードバンク）');
+  else if (hash.startsWith('#/data')) void renderData();
+  else if (hash.startsWith('#/facilities')) void renderFacilities();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/ai')) renderAi();
