@@ -13,3 +13,10 @@ test('公的情報源リンクがある', () => {
 test('公開サイトにGit情報がない', () => {
   assert.doesNotMatch(main, /github/i);
 });
+test('実データUIと出典表示がある', () => {
+  assert.match(main, /実データ統計/);
+  assert.match(main, /食品施設検索/);
+  assert.match(main, /OpenStreetMap/);
+  assert.match(main, /ODbL/);
+  assert.match(main, /農林水産省/);
+});
