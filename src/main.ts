@@ -106,6 +106,9 @@ app.innerHTML = `
         <a href="#/data">実データ統計</a>
         <a href="#/facilities">食品施設検索</a>
         <a href="#/extra">GI産品・食料統計</a>
+        <a href="#/dashboard">需給ダッシュボード</a>
+        <a href="#/map">全国食品マップ</a>
+        <a href="#/register">事業者登録（下書き）</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/ai">AI食相談</a>
@@ -160,6 +163,9 @@ function renderHome(): void {
     ['実データ統計', '都道府県別農業産出額・食品製造業統計（農林水産省）', '#/data'],
     ['食品施設検索', '市場・直売所・青果店・鮮魚店など全国の食品関連施設', '#/facilities'],
     ['GI産品・食料統計', '地理的表示（GI）登録産品176件、食料自給率など公式統計24指標、食品関連データセット122件', '#/extra'],
+    ['需給ダッシュボード', '農業産出額・食品製造業・施設数・GI産品を実データで要約', '#/dashboard'],
+    ['全国食品マップ', '食品関連施設10,979件の緯度経度分布（簡易プロット）', '#/map'],
+    ['事業者登録（下書き）', '自己申告情報をこのブラウザ内に下書き保存（まだ公開されません）', '#/register'],
     ['ブックマーク', '事業者・食品を保存（このブラウザ内）', '#/bookmarks'],
     ['AI食相談', '調達・マッチング候補の整理補助', '#/ai'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
@@ -565,6 +571,181 @@ async function renderExtra(): Promise<void> {
 }
 
 
+// ===== 需給ダッシュボード・全国食品マップ・事業者登録下書き =====
+interface FacilitiesMeta { total:number; chunks:number; categories:Record<string,number>; source:string; license:string; retrievedAt:string; note:string }
+let facilitiesMetaCache: FacilitiesMeta | null = null;
+async function loadFacilitiesMeta(): Promise<FacilitiesMeta> {
+  if (facilitiesMetaCache) return facilitiesMetaCache;
+  const res = await fetch('./data/facilities-meta.json');
+  if (!res.ok) throw new Error(`施設メタ取得失敗: ${res.status}`);
+  facilitiesMetaCache = await res.json() as FacilitiesMeta;
+  return facilitiesMetaCache;
+}
+async function loadFacilities(): Promise<Facility[]> {
+  if (facilitiesCache) return facilitiesCache;
+  const meta = await loadFacilitiesMeta();
+  const parts = await Promise.all(Array.from({length: meta.chunks}, (_,i) => fetch(`./data/facilities-${i}.json`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<Facility[]>; })));
+  facilitiesCache = parts.flat();
+  return facilitiesCache;
+}
+function statCard(value: string, label: string): HTMLElement {
+  const card = el('article', 'card stat-card');
+  card.append(el('p', 'stat-value', value), el('p', 'stat-label', label));
+  return card;
+}
+
+async function renderDashboard(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '需給ダッシュボード（実データ要約）'), notice(), el('p', '', 'データを読み込んでいます…'));
+  root.replaceChildren(page);
+  let stats: StatsData; let facMeta: FacilitiesMeta; let extraMeta: ExtraMeta;
+  try {
+    [stats, facMeta, extraMeta] = await Promise.all([
+      loadStats(), loadFacilitiesMeta(),
+      fetch('./data/extra-meta.json').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<ExtraMeta>; }),
+    ]);
+  } catch { page.append(el('p', '', 'データを取得できませんでした（未取得）。時間をおいて再度お試しください。')); return; }
+  page.replaceChildren(el('h1', '', '需給ダッシュボード（実データ要約）'), notice());
+  page.append(el('p', '', '既に組み込み済みの公的統計・公開データを要約表示します。前年比や割合は公式数値から加工計算した値で、価格・在庫・供給量の予測ではありません。'));
+
+  const trend = stats.agriNationalTrend.slice().sort((a,b) => Number(a.year) - Number(b.year));
+  const latest = trend[trend.length-1]; const prev = trend[trend.length-2];
+  const yoy = latest && prev && latest.total != null && prev.total ? ((latest.total - prev.total) / prev.total * 100) : null;
+  const mfgIdx = stats.mfgYears.length - 1;
+  const foodMfg = stats.foodManufacturing.find(r => r.industry === '食料品製造業');
+  const cards = el('div', 'card-grid');
+  cards.append(
+    statCard(latest?.total != null ? `${fmt(latest.total)}億円` : '未表示', `農業総産出額（${latest?.year ?? '年未表示'}年・全国推計）`),
+    statCard(yoy == null ? '未表示' : `${yoy >= 0 ? '+' : ''}${yoy.toFixed(1)}%`, '農業総産出額の前年比（加工計算）'),
+    statCard(foodMfg ? `${fmt(foodMfg.establishments[mfgIdx])}事業所` : '未表示', `食料品製造業の事業所数（${stats.mfgYears[mfgIdx]}年）`),
+    statCard(foodMfg ? `${fmt(foodMfg.shipmentsMillionYen[mfgIdx])}百万円` : '未表示', `食料品製造業の製造品出荷額等（${stats.mfgYears[mfgIdx]}年調査・前年実績）`),
+    statCard(`${facMeta.total.toLocaleString('ja-JP')}件`, '食品関連施設（市場・直売所・食品関連店舗）'),
+    statCard(`${extraMeta.counts.gi}件`, '地理的表示（GI）登録産品'),
+  );
+  page.append(cards);
+  page.append(el('p', 'meta', `出典：${stats.meta.agriSource}／${stats.meta.mfgSource}／取得日：${stats.meta.retrievedAt}。調査対象範囲が年により異なるため、食品製造業の単純比較には注意してください。`));
+
+  page.append(el('h2', '', '農業産出額の多い都道府県（2023年・上位10）'));
+  const prefRows = stats.agriByPrefecture2023.filter(r => r.total != null).slice().sort((a,b) => (b.total ?? 0) - (a.total ?? 0));
+  const prefSum = prefRows.reduce((sum,r) => sum + (r.total ?? 0), 0);
+  page.append(table(['順位','都道府県','農業産出額（億円）','都道府県合計に対する割合（加工計算）','畜産（億円）','野菜（億円）'],
+    prefRows.slice(0,10).map((r,i) => [String(i+1), r.prefecture, fmt(r.total), prefSum ? `${((r.total ?? 0)/prefSum*100).toFixed(1)}%` : '未表示', fmt(r.livestock), fmt(r.vegetables)])));
+  page.append(el('p', 'meta', '全国推計値と都道府県別推計値の合計は一致しない場合があるため、割合の分母は都道府県別推計値の合計です。秘匿・該当なしは推測補完していません。'));
+
+  page.append(el('h2', '', '食品関連施設の分類別件数'));
+  const catRows = Object.entries(facMeta.categories).sort((a,b) => b[1]-a[1]);
+  page.append(table(['順位','分類','件数','全施設に対する割合（加工計算）'],
+    catRows.map(([name,count],i) => [String(i+1), name, count.toLocaleString('ja-JP'), facMeta.total ? `${(count/facMeta.total*100).toFixed(1)}%` : '未表示'])));
+  page.append(el('p', 'meta', `出典：${facMeta.source}／利用条件：${facMeta.license}／取得日：${facMeta.retrievedAt}。利用者投稿データのため営業状況は未確認の場合があります。`));
+
+  page.append(el('h2', '', '詳しく見る'));
+  const links = el('div', 'row');
+  for (const [label, href] of [['実データ統計','#\/data'],['食品施設検索','#\/facilities'],['GI産品・食料統計','#\/extra'],['全国食品マップ','#\/map']] as Array<[string,string]>) {
+    const a = el('a', 'button secondary', label); a.href = href; links.append(a);
+  }
+  page.append(links);
+}
+
+async function renderFoodMap(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '全国食品マップ（簡易分布図）'), notice(), el('p', '', '施設データを読み込んでいます…'));
+  root.replaceChildren(page);
+  let meta: FacilitiesMeta; let all: Facility[];
+  try { meta = await loadFacilitiesMeta(); all = await loadFacilities(); }
+  catch { page.append(el('p', '', '施設データを取得できませんでした（未取得）。時間をおいて再度お試しください。')); return; }
+  page.replaceChildren(el('h1', '', '全国食品マップ（簡易分布図）'), notice());
+  page.append(el('p', '', '食品関連施設の緯度経度をプロットした簡易分布図です。地図タイルは使っておらず、正確な所在地・営業状況を示すものではありません。個別施設は食品施設検索から地図で確認してください。'));
+  page.append(el('p', 'meta', `全${meta.total.toLocaleString('ja-JP')}件／出典：${meta.source}／利用条件：${meta.license}／取得日：${meta.retrievedAt}。${meta.note}`));
+  const cat = el('select', 'input'); cat.setAttribute('aria-label', '分類を選択');
+  const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; cat.append(allOpt);
+  for (const [name,count] of Object.entries(meta.categories)) { const o = el('option', '', `${name}（${count.toLocaleString('ja-JP')}件）`); o.value = name; cat.append(o); }
+  const countLine = el('p', 'meta');
+  const canvas = document.createElement('canvas');
+  canvas.width = 900; canvas.height = 760;
+  canvas.style.width = '100%'; canvas.style.height = 'auto';
+  canvas.style.background = '#fff'; canvas.style.border = '1px solid var(--border)'; canvas.style.borderRadius = '12px';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', '食品関連施設の緯度経度分布図');
+  const draw = () => {
+    const rows = all.filter(r => !cat.value || r[1] === cat.value);
+    countLine.textContent = `${rows.length.toLocaleString('ja-JP')}件を表示しています（分類：${cat.value || 'すべて'}）。点の位置は投稿データの緯度経度で、営業状況・住所は未確認の場合があります。`;
+    const ctx = canvas.getContext('2d'); if (!ctx) return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // 日本付近の範囲に固定し、範囲外は描画しない（件数は上記表示に含む）
+    const lonMin=129, lonMax=146.5, latMin=30, latMax=46;
+    ctx.fillStyle = '#1d4ed8';
+    for (const r of rows) {
+      if (r[4] < lonMin || r[4] > lonMax || r[3] < latMin || r[3] > latMax) continue;
+      const x = (r[4]-lonMin)/(lonMax-lonMin)*canvas.width;
+      const y = (latMax-r[3])/(latMax-latMin)*canvas.height;
+      ctx.fillRect(x, y, 2, 2);
+    }
+  };
+  cat.addEventListener('change', draw); draw();
+  const link = el('a', 'button secondary', '食品施設検索で個別に確認する'); link.href = '#/facilities';
+  page.append(cat, countLine, canvas, el('div', 'row'), link);
+}
+
+interface BusinessDraft { name: string; kind: string; prefecture: string; summary: string; url: string; publishConsent: boolean; savedAt: string }
+function renderRegister(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '事業者登録（自己申告・下書き）'), notice(),
+    el('p', 'lead', 'これは登録内容の下書きをこのブラウザ内にのみ保存する機能です。まだ公開されず、他者からは見えません。共有保存と公開審査は未実装です。'),
+    el('p', '', '自己申告情報と公式に確認済みの情報は区別します。生産量・在庫量などの機密情報、個人住所、非公開の連絡先は入力しないでください。公開を選択した情報だけが、将来の公開審査の対象になります。決済や契約の仲介は扱いません。'));
+  const key = 'japan-food-network:business-drafts';
+  const load = (): BusinessDraft[] => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]') as BusinessDraft[]; return Array.isArray(v) ? v : []; } catch { return []; } };
+  let items = load();
+  const listCard = el('div', 'card');
+  const draw = () => {
+    listCard.replaceChildren(el('h2', '', `保存済み下書き（${items.length}件・このブラウザ内のみ）`));
+    if (!items.length) listCard.append(el('p', '', '下書きはまだありません。'));
+    for (const item of items) {
+      const row = el('div', 'row task-row');
+      const del = el('button', 'button secondary', '削除'); del.type = 'button';
+      del.addEventListener('click', () => {
+        if (!window.confirm(`「${item.name}」の下書きを削除しますか？`)) return;
+        items = items.filter(x => x !== item);
+        localStorage.setItem(key, JSON.stringify(items)); draw();
+      });
+      row.append(el('span', '', `${item.name}／${item.kind}／${item.prefecture}／公開選択：${item.publishConsent ? '公開を希望（未審査・未公開）' : '公開しない'}／保存日：${item.savedAt}`), del);
+      listCard.append(row, el('p', 'meta', `自己申告（未確認）：${item.summary || '未入力'}${item.url ? `／公式URL（自己申告）：${item.url}` : ''}`));
+    }
+    if (items.length) {
+      const exp = el('button', 'button secondary', '下書きをJSONで書き出す'); exp.type = 'button';
+      exp.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = 'japan-food-network-business-drafts.json'; a.click();
+        URL.revokeObjectURL(a.href);
+      });
+      listCard.append(exp);
+    }
+  };
+  draw();
+  const form = el('form', 'form');
+  const name = el('input', 'input'); name.required = true; name.placeholder = '事業者名（公開可能な名称）'; name.setAttribute('aria-label', '事業者名');
+  const kind = el('select', 'input'); kind.setAttribute('aria-label', '事業者の種類');
+  for (const k of [...PRODUCERS, ...PROCESSORS, ...DISTRIBUTION]) { const o = el('option', '', k); o.value = k; kind.append(o); }
+  const pref = el('select', 'input'); pref.setAttribute('aria-label', '都道府県');
+  for (const pf of PREFECTURES) { const o = el('option', '', pf); o.value = pf; pref.append(o); }
+  const summary = el('input', 'input'); summary.placeholder = '対応内容（自己申告・公開可能な範囲のみ）'; summary.setAttribute('aria-label', '対応内容');
+  const url = el('input', 'input'); url.type = 'url'; url.placeholder = '公式URL（任意）'; url.setAttribute('aria-label', '公式URL');
+  const consentWrap = el('label', 'field');
+  const consent = document.createElement('input'); consent.type = 'checkbox';
+  consentWrap.append(consent, el('span', '', '将来の公開審査で、この下書きの公開を希望します（現時点では公開されません）'));
+  const submit = el('button', 'button', '下書きを保存する（このブラウザ内）'); submit.type = 'submit';
+  form.append(name, kind, pref, summary, url, consentWrap, submit);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    items.unshift({ name: name.value.trim(), kind: kind.value, prefecture: pref.value, summary: summary.value.trim(), url: url.value.trim(), publishConsent: consent.checked, savedAt: new Date().toISOString().slice(0,10) });
+    localStorage.setItem(key, JSON.stringify(items));
+    draw(); form.reset();
+  });
+  page.append(form, listCard);
+  root.replaceChildren(page);
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/producers')) categorySearch('生産者・産地検索', '生産量や在庫量などの機密情報は、事業者本人が公開を選択した場合のみ取り扱います。', PRODUCERS, '生産者で検索（例：漁業）');
@@ -575,6 +756,9 @@ function route(): void {
   else if (hash.startsWith('#/data')) void renderData();
   else if (hash.startsWith('#/facilities')) void renderFacilities();
   else if (hash.startsWith('#/extra')) void renderExtra();
+  else if (hash.startsWith('#/dashboard')) void renderDashboard();
+  else if (hash.startsWith('#/map')) void renderFoodMap();
+  else if (hash.startsWith('#/register')) renderRegister();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/ai')) renderAi();

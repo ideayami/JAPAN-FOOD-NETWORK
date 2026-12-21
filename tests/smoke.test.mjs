@@ -33,3 +33,11 @@ test('GI産品・食料統計の実データがある', () => {
   for (const c of meta.chunks) total += JSON.parse(readFileSync(new URL(`../public/data/${c}`, import.meta.url), 'utf8')).length;
   assert.equal(total, meta.recordTotal);
 });
+test('需給ダッシュボード・全国食品マップ・事業者登録下書きがある', () => {
+  assert.match(main, /需給ダッシュボード/);
+  assert.match(main, /全国食品マップ/);
+  assert.match(main, /事業者登録（自己申告・下書き）/);
+  assert.match(main, /まだ公開されず/);
+  assert.match(main, /加工計算/);
+  assert.match(main, /地図タイルは使っておらず/);
+});
