@@ -41,3 +41,25 @@ test('需給ダッシュボード・全国食品マップ・事業者登録下�
   assert.match(main, /加工計算/);
   assert.match(main, /地図タイルは使っておらず/);
 });
+test('2026-12-21更新：施設検索の並び替え・CSV・自給率要約・説明文修正', () => {
+  assert.match(main, /絞り込み結果を出典付きCSVで保存/);
+  assert.match(main, /営業時間または公式サイトの記載がある施設のみ/);
+  assert.match(main, /食料自給率の要約（全国・最新年）/);
+  assert.match(main, /2026-12-21に公式一覧を再確認/);
+  const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(index, /文化と記憶/);
+  assert.match(index, /全国生産・食品加工・流通・販売・消費統合プラットフォーム/);
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(pkg.description, /JAPAN FOOD NETWORK/);
+});
+test('施設データ拡充（2026-12-21）', () => {
+  const meta = JSON.parse(readFileSync(new URL('../public/data/facilities-meta.json', import.meta.url), 'utf8'));
+  assert.equal(meta.total, 32631);
+  assert.equal(meta.categories['パン屋'], 5775);
+  assert.equal(meta.categories['菓子店'], 8066);
+  assert.equal(meta.retrievedAt, '2026-12-21');
+  let total = 0;
+  for (let i = 0; i < meta.chunks; i++) total += JSON.parse(readFileSync(new URL(`../public/data/facilities-${i}.json`, import.meta.url), 'utf8')).length;
+  assert.equal(total, meta.total);
+  assert.match(main, /32,631件/);
+});

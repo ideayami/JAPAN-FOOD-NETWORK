@@ -1,20 +1,28 @@
 {
- "retrievedAt": "2026-12-20",
- "total": 10979,
- "chunks": 10,
+ "retrievedAt": "2026-12-21",
+ "total": 32631,
+ "chunks": 28,
  "categories": {
-  "ワイナリー": 73,
-  "健康食品店": 136,
-  "市場": 566,
+  "菓子店": 8066,
+  "酒類販売店": 5978,
+  "パン屋": 5775,
   "惣菜・デリ": 2426,
-  "精肉店": 2094,
-  "蒸留所": 43,
-  "農産物直売所・農場直売": 1104,
-  "醸造所（ビール等）": 138,
+  "鮮魚店": 2237,
   "青果店": 2162,
-  "鮮魚店": 2237
+  "精肉店": 2094,
+  "農産物直売所・農場直売": 1104,
+  "茶販売店": 905,
+  "市場": 566,
+  "コーヒー販売店": 564,
+  "飲料販売店": 339,
+  "醸造所（ビール等）": 138,
+  "健康食品店": 136,
+  "ワイナリー": 73,
+  "蒸留所": 43,
+  "チーズ販売店": 24,
+  "酒蔵（清酒醸造）": 1
  },
- "source": "OpenStreetMap contributors（Overpass APIで取得。amenity=marketplace、shop=farm/greengrocer/butcher/seafood/deli/health_food、craft=brewery/winery/distillery、名称があるもの。日本国内のみ）",
+ "source": "OpenStreetMap contributors（Overpass APIで取得。amenity=marketplace、shop=farm/greengrocer/butcher/seafood/deli/health_food/bakery/confectionery/alcohol/beverages/tea/coffee/cheese、craft=brewery/winery/distillery/sake_brewery、名称があるもの。2026-12-21追加分は緯度経度範囲で抽出し近隣国を座標で除外したため、対馬など一部地域は含まれない場合があります）",
  "license": "Open Database License (ODbL) 1.0。© OpenStreetMap contributors",
- "note": "利用者投稿データのため、営業状況・営業時間・住所は未確認の場合があります。来訪前に公式情報で確認してください。食品の安全性や原産地を保証・推測しません。"
+ "note": "利用者投稿データのため、営業状況・営業時間・住所は未確認の場合があります。来訪前に公式情報で確認してください。食品の安全性や原産地を保証・推測しません。2026-12-21にパン屋・菓子店・酒類販売店・飲料販売店・茶販売店・コーヒー販売店・チーズ販売店・酒蔵を追加取得しました。"
 }

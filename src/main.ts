@@ -16,10 +16,10 @@ const SOURCES = [
   { name: '環境省', url: 'https://www.env.go.jp/', note: '食品リサイクルの公式情報' },
   { name: 'e-Stat', url: 'https://www.e-stat.go.jp/', note: '食品産業統計' },
   { name: '農林水産省 第99次農林水産省統計表', url: 'https://www.maff.go.jp/j/tokei/kikaku/nenji/99nennji/index.html', note: '都道府県別農業産出額（2023年）・食品製造業の構造を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20' },
-  { name: '農林水産省 地理的表示（GI）登録産品一覧', url: 'https://www.maff.go.jp/j/shokusan/gi_act/register/index.html', note: 'GI登録産品176件を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20' },
+  { name: '農林水産省 地理的表示（GI）登録産品一覧', url: 'https://www.maff.go.jp/j/shokusan/gi_act/register/index.html', note: 'GI登録産品176件を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20、2026-12-21に公式一覧を再確認し登録番号の最大が第179号・現行176件で変更なし' },
   { name: '総務省統計局 統計ダッシュボード', url: 'https://dashboard.e-stat.go.jp/', note: '食料自給率・飲食料品小売店数・食品営業施設数など24指標11,018件を実データとして組み込み済み。公共データ利用規約（PDL1.0）、取得日2026-12-20' },
   { name: 'data.go.jp（e-Govデータポータル）', url: 'https://data.e-gov.go.jp/data/', note: '食品関連データセットのカタログ122件（メタデータのみ）。本体の利用条件は個別確認が必要。取得日2026-12-20' },
-  { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', note: '市場・直売所・食品関連店舗の位置情報。© OpenStreetMap contributors、ODbL 1.0。取得日2026-12-20' },
+  { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', note: '市場・直売所・パン屋・菓子店・酒類販売店など食品関連施設32,631件の位置情報。© OpenStreetMap contributors、ODbL 1.0。取得日2026-12-20、追加取得2026-12-21' },
 ];
 
 
@@ -164,7 +164,7 @@ function renderHome(): void {
     ['食品施設検索', '市場・直売所・青果店・鮮魚店など全国の食品関連施設', '#/facilities'],
     ['GI産品・食料統計', '地理的表示（GI）登録産品176件、食料自給率など公式統計24指標、食品関連データセット122件', '#/extra'],
     ['需給ダッシュボード', '農業産出額・食品製造業・施設数・GI産品を実データで要約', '#/dashboard'],
-    ['全国食品マップ', '食品関連施設10,979件の緯度経度分布（簡易プロット）', '#/map'],
+    ['全国食品マップ', '食品関連施設32,631件の緯度経度分布（簡易プロット）', '#/map'],
     ['事業者登録（下書き）', '自己申告情報をこのブラウザ内に下書き保存（まだ公開されません）', '#/register'],
     ['ブックマーク', '事業者・食品を保存（このブラウザ内）', '#/bookmarks'],
     ['AI食相談', '調達・マッチング候補の整理補助', '#/ai'],
@@ -437,12 +437,38 @@ async function renderFacilities(): Promise<void> {
   const cat = el('select', 'input');
   const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; cat.append(allOpt);
   for (const [name,count] of Object.entries(meta.categories)) { const o = el('option', '', `${name}（${count.toLocaleString('ja-JP')}件）`); o.value = name; cat.append(o); }
+  const sortSel = el('select', 'input'); sortSel.setAttribute('aria-label', '並び順');
+  for (const [v, label] of [['name', '並び順：施設名順'], ['category', '並び順：分類・施設名順'], ['info', '並び順：住所・営業時間・公式サイトの記載が多い順']] as Array<[string, string]>) {
+    const o = el('option', '', label); o.value = v; sortSel.append(o);
+  }
+  const infoWrap = el('label', 'field');
+  const infoOnly = document.createElement('input'); infoOnly.type = 'checkbox';
+  infoWrap.append(infoOnly, el('span', '', '営業時間または公式サイトの記載がある施設のみ（記載は投稿データで未確認の場合があります）'));
+  const csvBtn = el('button', 'button secondary', '絞り込み結果を出典付きCSVで保存'); csvBtn.type = 'button';
   const box = el('div');
   const pager = el('div', 'row');
   let pageNo = 0; const PER = 50;
-  const draw = () => {
+  const filtered = (): Facility[] => {
     const q = search.value.trim();
-    const rows = all.filter(r => (!cat.value || r[1] === cat.value) && (!q || r[0].includes(q) || r[2].includes(q)));
+    const rows = all.filter(r => (!cat.value || r[1] === cat.value) && (!q || r[0].includes(q) || r[2].includes(q)) && (!infoOnly.checked || r[5] || r[6]));
+    const infoScore = (r: Facility) => (r[2] ? 1 : 0) + (r[5] ? 1 : 0) + (r[6] ? 1 : 0);
+    if (sortSel.value === 'category') rows.sort((a, b) => a[1].localeCompare(b[1], 'ja') || a[0].localeCompare(b[0], 'ja'));
+    else if (sortSel.value === 'info') rows.sort((a, b) => infoScore(b) - infoScore(a) || a[0].localeCompare(b[0], 'ja'));
+    else rows.sort((a, b) => a[0].localeCompare(b[0], 'ja'));
+    return rows;
+  };
+  csvBtn.addEventListener('click', () => {
+    const rows = filtered();
+    const esc = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
+    const lines = [['施設名', '分類', '住所（未確認の場合あり）', '緯度', '経度', '営業時間（未確認の場合あり）', '公式サイト（投稿データ）', '出典', '取得日'].join(',')];
+    for (const r of rows) lines.push([r[0], r[1], r[2] || '未確認', r[3], r[4], r[5] || '未確認', r[6] || '', 'OpenStreetMap contributors（ODbL 1.0）', meta.retrievedAt].map(esc).join(','));
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'japan-food-network-facilities.csv'; a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  const draw = () => {
+    const rows = filtered();
     const pages = Math.max(1, Math.ceil(rows.length / PER));
     pageNo = Math.min(pageNo, pages - 1);
     const slice = rows.slice(pageNo*PER, pageNo*PER+PER);
@@ -457,6 +483,17 @@ async function renderFacilities(): Promise<void> {
       map.target = '_blank'; map.rel = 'noopener noreferrer';
       card.append(map);
       if (r[6]) { const web = el('a', 'button secondary', '公式サイト'); web.href = r[6]; web.target = '_blank'; web.rel = 'noopener noreferrer'; card.append(web); }
+      const bm = el('button', 'button secondary', 'ブックマークに保存'); bm.type = 'button';
+      bm.addEventListener('click', () => {
+        const key = 'japan-food-network:bookmarks';
+        const items = loadBookmarks();
+        if (!items.some(i => i.title === r[0] && i.kind === r[1])) {
+          items.unshift({ title: r[0], kind: r[1], note: r[2] || '住所未確認（食品施設検索から保存）' });
+          localStorage.setItem(key, JSON.stringify(items));
+        }
+        bm.textContent = '保存済み（このブラウザ内）'; bm.disabled = true;
+      });
+      card.append(bm);
       grid.append(card);
     }
     if (!slice.length) grid.append(el('p', '', '該当する施設がありません。'));
@@ -470,8 +507,10 @@ async function renderFacilities(): Promise<void> {
   };
   search.addEventListener('input', () => { pageNo = 0; draw(); });
   cat.addEventListener('change', () => { pageNo = 0; draw(); });
+  sortSel.addEventListener('change', () => { pageNo = 0; draw(); });
+  infoOnly.addEventListener('change', () => { pageNo = 0; draw(); });
   draw();
-  page.append(search, cat, box, pager);
+  page.append(search, cat, sortSel, infoWrap, csvBtn, box, pager);
 }
 
 
@@ -523,6 +562,19 @@ async function renderExtra(): Promise<void> {
   };
   giSearch.addEventListener('input', drawGi); drawGi();
   page.append(giSearch, giBox);
+
+  page.append(el('h2', '', '食料自給率の要約（全国・最新年）'));
+  const selfRows: string[][] = [];
+  for (let idx = 0; idx <= 6; idx++) {
+    const ind = meta.indicators[idx]; if (!ind) continue;
+    const nat = records.filter(r => r[0] === idx && r[1] === 0).sort((a, b) => a[2] - b[2]);
+    const last = nat[nat.length - 1]; const prevR = nat[nat.length - 2];
+    if (!last) { selfRows.push([ind.name, '未取得', '未取得', '未取得']); continue; }
+    const diff = prevR ? `${last[3] - prevR[3] >= 0 ? '+' : ''}${(last[3] - prevR[3]).toFixed(1)}ポイント（加工計算）` : '未取得';
+    selfRows.push([ind.name, `${last[2]}${last[5] === 1 ? '年度' : '年'}`, `${last[3].toLocaleString('ja-JP')}${ind.unit}${last[4] ? '（速報）' : ''}`, diff]);
+  }
+  page.append(table(['指標', '最新年', '全国の値', '前年との差'], selfRows));
+  page.append(el('p', 'meta', `出典：${md.dashSource}（食料需給表）／利用条件：${md.dashLicense}／取得日：${md.retrievedAt}。前年との差は公式数値から加工計算した値で、将来の見通しではありません。品目別の算出方法は公式ページで確認してください。`));
 
   page.append(el('h2', '', '食料・食品関連の公式統計'));
   page.append(el('p', 'meta', `出典：${md.dashSource}／利用条件：${md.dashLicense} ${md.dashNote}`));
