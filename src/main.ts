@@ -109,6 +109,7 @@ app.innerHTML = `
         <a href="#/dashboard">需給ダッシュボード</a>
         <a href="#/map">全国食品マップ</a>
         <a href="#/register">事業者登録（下書き）</a>
+        <a href="#/matching">マッチング候補</a>
         <a href="#/regions">地域別</a>
         <a href="#/bookmarks">ブックマーク</a>
         <a href="#/ai">AI食相談</a>
@@ -135,6 +136,11 @@ function loadBookmarks(): Bookmark[] {
     const parsed = JSON.parse(localStorage.getItem('japan-food-network:bookmarks') ?? '[]') as Bookmark[];
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
+}
+
+function hashQuery(): URLSearchParams {
+  const q = location.hash.split('?')[1] ?? '';
+  return new URLSearchParams(q);
 }
 
 function sourceCards(): HTMLElement {
@@ -166,6 +172,7 @@ function renderHome(): void {
     ['需給ダッシュボード', '農業産出額・食品製造業・施設数・GI産品を実データで要約', '#/dashboard'],
     ['全国食品マップ', '食品関連施設32,631件の緯度経度分布（簡易プロット）', '#/map'],
     ['事業者登録（下書き）', '自己申告情報をこのブラウザ内に下書き保存（まだ公開されません）', '#/register'],
+    ['マッチング候補整理', '施設・GI産品・登録下書きから候補を整理（契約・決済の仲介はしません）', '#/matching'],
     ['ブックマーク', '事業者・食品を保存（このブラウザ内）', '#/bookmarks'],
     ['AI食相談', '調達・マッチング候補の整理補助', '#/ai'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
@@ -237,8 +244,12 @@ function renderRegions(): void {
         : el('p', '', '農業産出額：読み込み中または未取得'));
       if (r) card.append(el('p', 'meta', '出典：農林水産省「生産農業所得統計」（第99次農林水産省統計表）、取得日2026-12-20'));
       const link = el('a', 'button secondary', '施設を検索');
-      link.href = '#/facilities';
-      card.append(link);
+      link.href = `#/facilities?q=${encodeURIComponent(pref)}`;
+      const giLink = el('a', 'button secondary', 'GI産品を見る');
+      giLink.href = `#/extra?q=${encodeURIComponent(pref)}`;
+      const matchLink = el('a', 'button secondary', 'マッチング候補');
+      matchLink.href = `#/matching?pref=${encodeURIComponent(pref)}`;
+      card.append(link, giLink, matchLink);
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -434,9 +445,12 @@ async function renderFacilities(): Promise<void> {
   page.replaceChildren(el('h1', '', '食品施設検索（市場・直売所・食品関連店舗）'), notice());
   page.append(el('p', 'meta', `全${meta.total.toLocaleString('ja-JP')}件／出典：${meta.source}／利用条件：${meta.license}／取得日：${meta.retrievedAt}。${meta.note}`));
   const search = el('input', 'input'); search.placeholder = '施設名・住所で検索（例：直売所、青森）'; search.setAttribute('aria-label', '施設名・住所で検索');
+  search.value = hashQuery().get('q') ?? '';
   const cat = el('select', 'input');
   const allOpt = el('option', '', 'すべての分類'); allOpt.value = ''; cat.append(allOpt);
   for (const [name,count] of Object.entries(meta.categories)) { const o = el('option', '', `${name}（${count.toLocaleString('ja-JP')}件）`); o.value = name; cat.append(o); }
+  const initialCat = hashQuery().get('cat') ?? '';
+  if (initialCat && initialCat in meta.categories) cat.value = initialCat;
   const sortSel = el('select', 'input'); sortSel.setAttribute('aria-label', '並び順');
   for (const [v, label] of [['name', '並び順：施設名順'], ['category', '並び順：分類・施設名順'], ['info', '並び順：住所・営業時間・公式サイトの記載が多い順']] as Array<[string, string]>) {
     const o = el('option', '', label); o.value = v; sortSel.append(o);
@@ -545,6 +559,7 @@ async function renderExtra(): Promise<void> {
   page.append(el('h2', '', '地理的表示（GI）登録産品'));
   page.append(el('p', 'meta', `出典：${md.giSource}／利用条件：${md.giLicense} ${md.giNote}`));
   const giSearch = el('input', 'input'); giSearch.placeholder = '産品名・都道府県で検索（例：夕張、牛、沖縄県）'; giSearch.setAttribute('aria-label', 'GI産品を検索');
+  giSearch.value = hashQuery().get('q') ?? '';
   const giBox = el('div');
   const drawGi = () => {
     const q = giSearch.value.trim();
@@ -720,18 +735,30 @@ async function renderFoodMap(): Promise<void> {
   canvas.setAttribute('aria-label', '食品関連施設の緯度経度分布図');
   const draw = () => {
     const rows = all.filter(r => !cat.value || r[1] === cat.value);
-    countLine.textContent = `${rows.length.toLocaleString('ja-JP')}件を表示しています（分類：${cat.value || 'すべて'}）。点の位置は投稿データの緯度経度で、営業状況・住所は未確認の場合があります。`;
     const ctx = canvas.getContext('2d'); if (!ctx) return;
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    // 日本付近の範囲に固定し、範囲外は描画しない（件数は上記表示に含む）
+    // 本土は固定範囲、沖縄・南西諸島は左下の別枠に描く（縮尺は本土と異なる）
     const lonMin=129, lonMax=146.5, latMin=30, latMax=46;
+    const inset = { x: 16, y: 548, w: 248, h: 196, lonMin: 122.8, lonMax: 131.5, latMin: 24, latMax: 28.6 };
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(inset.x, inset.y, inset.w, inset.h);
+    ctx.strokeStyle = '#94a3b8'; ctx.strokeRect(inset.x, inset.y, inset.w, inset.h);
+    ctx.fillStyle = '#334155'; ctx.font = '14px sans-serif';
+    ctx.fillText('沖縄・南西諸島（別枠・縮尺別）', inset.x + 8, inset.y + 20);
+    let plotted = 0; let insetPlotted = 0;
     ctx.fillStyle = '#1d4ed8';
     for (const r of rows) {
-      if (r[4] < lonMin || r[4] > lonMax || r[3] < latMin || r[3] > latMax) continue;
-      const x = (r[4]-lonMin)/(lonMax-lonMin)*canvas.width;
-      const y = (latMax-r[3])/(latMax-latMin)*canvas.height;
-      ctx.fillRect(x, y, 2, 2);
+      if (r[4] >= inset.lonMin && r[4] <= inset.lonMax && r[3] >= inset.latMin && r[3] <= inset.latMax) {
+        const x = inset.x + (r[4]-inset.lonMin)/(inset.lonMax-inset.lonMin)*inset.w;
+        const y = inset.y + (inset.latMax-r[3])/(inset.latMax-inset.latMin)*inset.h;
+        ctx.fillRect(x, y, 2, 2); plotted++; insetPlotted++;
+      } else if (r[4] >= lonMin && r[4] <= lonMax && r[3] >= latMin && r[3] <= latMax) {
+        const x = (r[4]-lonMin)/(lonMax-lonMin)*canvas.width;
+        const y = (latMax-r[3])/(latMax-latMin)*canvas.height;
+        ctx.fillRect(x, y, 2, 2); plotted++;
+      }
     }
+    const outside = rows.length - plotted;
+    countLine.textContent = `${rows.length.toLocaleString('ja-JP')}件のうち${plotted.toLocaleString('ja-JP')}件を描画しています（分類：${cat.value || 'すべて'}、沖縄・南西諸島の別枠 ${insetPlotted.toLocaleString('ja-JP')}件、描画範囲外 ${outside.toLocaleString('ja-JP')}件）。点の位置は投稿データの緯度経度で、営業状況・住所は未確認の場合があります。`;
   };
   cat.addEventListener('change', draw); draw();
   const link = el('a', 'button secondary', '食品施設検索で個別に確認する'); link.href = '#/facilities';
@@ -798,6 +825,112 @@ function renderRegister(): void {
 }
 
 
+// ===== マッチング候補整理（ルールベース・仲介なし） =====
+const MATCH_PURPOSES: Array<{ label: string; categories: string[]; note: string }> = [
+  { label: '販売先・食品店舗を探す', categories: ['青果店','鮮魚店','精肉店','惣菜・デリ','パン屋','菓子店','酒類販売店','茶販売店','コーヒー販売店','飲料販売店','チーズ販売店','健康食品店'], note: '仕入・取引条件は各事業者の公式情報で確認してください。' },
+  { label: '直売所・市場を探す', categories: ['農産物直売所・農場直売','市場'], note: '出荷条件・営業状況は未確認の場合があります。' },
+  { label: '醸造・製造の手がかりを探す', categories: ['醸造所（ビール等）','ワイナリー','蒸留所','酒蔵（清酒醸造）'], note: 'OEM・小ロット受託の可否は掲載データでは未確認です。受託できると断定しません。' },
+  { label: '地域特産品・GI産品を探す', categories: ['農産物直売所・農場直売','市場','青果店','鮮魚店','精肉店'], note: 'GI産品は農林水産省の公式一覧に基づきます。認証の有効性や安全性を保証しません。' },
+  { label: '食品ロス活用の手がかりを探す', categories: ['農産物直売所・農場直売','市場','惣菜・デリ'], note: '安全性・保存状態・期限を確認できない食品は譲渡や販売の対象として扱いません。食品寄附は農林水産省の公式案内も確認してください。' },
+];
+
+async function renderMatching(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', 'マッチング候補整理'), notice(), el('p', '', '候補データを読み込んでいます…'));
+  root.replaceChildren(page);
+  let facMeta: FacilitiesMeta; let all: Facility[]; let extraMeta: ExtraMeta;
+  try {
+    facMeta = await loadFacilitiesMeta(); all = await loadFacilities();
+    extraMeta = await fetch('./data/extra-meta.json').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<ExtraMeta>; });
+  } catch { page.append(el('p', '', '候補データを取得できませんでした（未取得）。時間をおいて再度お試しください。')); return; }
+  page.replaceChildren(el('h1', '', 'マッチング候補整理'), notice());
+  page.append(el('p', 'lead', '既存の公開データ（食品関連施設・GI登録産品）と、このブラウザ内の事業者登録下書き（自己申告・未審査）から、条件に合う候補をルールベースで整理します。AIが適合性・安全性・契約成立を保証するものではなく、決済や契約の仲介も行いません。価格・在庫・供給量・受託可否は未確認のため、各事業者の公式情報で確認してください。'));
+  page.append(el('p', 'meta', `施設${facMeta.total.toLocaleString('ja-JP')}件／出典：${facMeta.source}／利用条件：${facMeta.license}／取得日：${facMeta.retrievedAt}。GI登録産品${extraMeta.counts.gi}件／出典：農林水産省 地理的表示（GI）登録産品一覧。住所が未記載の施設は都道府県で絞り込むと候補から外れます（所在地を推測で補完しません）。`));
+
+  const purpose = el('select', 'input'); purpose.setAttribute('aria-label', '目的を選択');
+  MATCH_PURPOSES.forEach((mp, i) => { const o = el('option', '', mp.label); o.value = String(i); purpose.append(o); });
+  const pref = el('select', 'input'); pref.setAttribute('aria-label', '都道府県を選択');
+  const allPref = el('option', '', 'すべての都道府県'); allPref.value = ''; pref.append(allPref);
+  for (const pf of PREFECTURES) { const o = el('option', '', pf); o.value = pf; pref.append(o); }
+  const initialPref = hashQuery().get('pref') ?? '';
+  if (PREFECTURES.includes(initialPref)) pref.value = initialPref;
+  const keyword = el('input', 'input');
+  keyword.placeholder = 'キーワード（任意：品目・施設名・産品名など）';
+  keyword.setAttribute('aria-label', 'キーワード');
+  keyword.value = hashQuery().get('q') ?? '';
+  const box = el('div');
+
+  const draw = () => {
+    const mp = MATCH_PURPOSES[Number(purpose.value)] ?? MATCH_PURPOSES[0]!;
+    const q = keyword.value.trim();
+    const cats = new Set(mp.categories);
+    const scored = all
+      .filter(r => cats.has(r[1]) && (!pref.value || r[2].includes(pref.value)) && (!q || r[0].includes(q) || r[2].includes(q) || r[1].includes(q)))
+      .map(r => ({ r, score: (r[2] ? 1 : 0) + (r[5] ? 1 : 0) + (r[6] ? 1 : 0) + (q && r[0].includes(q) ? 2 : 0) + (pref.value && r[2].includes(pref.value) ? 2 : 0) }))
+      .sort((a, b) => b.score - a.score || a.r[0].localeCompare(b.r[0], 'ja'));
+    const gi = extraMeta.giProducts.filter(g => (!pref.value || g.area.includes(pref.value)) && (!q || g.name.includes(q) || g.area.includes(q)));
+    let drafts: BusinessDraft[] = [];
+    try { const v = JSON.parse(localStorage.getItem('japan-food-network:business-drafts') ?? '[]') as BusinessDraft[]; drafts = Array.isArray(v) ? v : []; } catch { drafts = []; }
+    const draftHits = drafts.filter(d => (!pref.value || d.prefecture === pref.value) && (!q || d.name.includes(q) || d.kind.includes(q) || d.summary.includes(q)));
+
+    box.replaceChildren();
+    box.append(el('p', 'meta', `目的：${mp.label}／対象分類：${mp.categories.join('・')}。${mp.note}`));
+    box.append(el('h2', '', `施設候補（${scored.length.toLocaleString('ja-JP')}件中 上位${Math.min(30, scored.length)}件）`));
+    box.append(el('p', 'meta', '並び順は住所・営業時間・公式サイトの記載の多さと条件一致による整理で、推薦順位や適合性の保証ではありません。'));
+    const grid = el('div', 'card-grid');
+    for (const { r } of scored.slice(0, 30)) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', r[0]), el('p', '', `分類：${r[1]}／住所：${r[2] || '未確認（地図で確認）'}`),
+        el('p', 'meta', `営業時間：${r[5] || '未確認'}／確認状態：公開投稿データ（未確認の場合あり）／出典：OpenStreetMap（ODbL）`));
+      const map = el('a', 'button secondary', '地図で見る');
+      map.href = `https://www.openstreetmap.org/?mlat=${r[3]}&mlon=${r[4]}#map=16/${r[3]}/${r[4]}`;
+      map.target = '_blank'; map.rel = 'noopener noreferrer';
+      card.append(map);
+      if (r[6]) { const web = el('a', 'button secondary', '公式サイト'); web.href = r[6]; web.target = '_blank'; web.rel = 'noopener noreferrer'; card.append(web); }
+      const bm = el('button', 'button secondary', 'ブックマークに保存'); bm.type = 'button';
+      bm.addEventListener('click', () => {
+        const items = loadBookmarks();
+        if (!items.some(i => i.title === r[0] && i.kind === r[1])) {
+          items.unshift({ title: r[0], kind: r[1], note: r[2] || '住所未確認（マッチング候補から保存）' });
+          localStorage.setItem('japan-food-network:bookmarks', JSON.stringify(items));
+        }
+        bm.textContent = '保存済み（このブラウザ内）'; bm.disabled = true;
+      });
+      card.append(bm);
+      grid.append(card);
+    }
+    if (!scored.length) grid.append(el('p', '', '条件に合う施設候補がありません。都道府県を「すべて」にするか、キーワードを変えてください。住所未記載の施設は都道府県絞り込みでは表示されません。'));
+    box.append(grid);
+
+    box.append(el('h2', '', `GI登録産品の候補（${gi.length}件）`));
+    const giGrid = el('div', 'card-grid');
+    for (const g of gi.slice(0, 20)) {
+      const card = el('article', 'card');
+      const link = el('a', 'button secondary', '公式ページを開く');
+      link.href = g.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      card.append(el('h3', '', g.name), el('p', '', `登録番号：第${g.number}号／地域：${g.area}`),
+        el('p', 'meta', '出典：農林水産省 GI登録産品一覧／確認状態：公式情報'), link);
+      giGrid.append(card);
+    }
+    if (!gi.length) giGrid.append(el('p', '', '条件に合うGI登録産品がありません。'));
+    box.append(giGrid);
+
+    box.append(el('h2', '', `事業者登録下書き（自己申告・未審査・このブラウザ内のみ：${draftHits.length}件）`));
+    if (!draftHits.length) box.append(el('p', '', '条件に合う下書きはありません。下書きは公開されておらず、他者の候補としては表示されません。'));
+    for (const d of draftHits) {
+      box.append(el('p', '', `${d.name}／${d.kind}／${d.prefecture}／自己申告（未確認）：${d.summary || '未入力'}／公開選択：${d.publishConsent ? '公開を希望（未審査・未公開）' : '公開しない'}`));
+    }
+    box.append(el('h2', '', '連絡前の確認項目'));
+    box.append(el('p', '', '品目・数量・供給時期、所在地と配送条件、温度管理、認証・表示（アレルゲン・原産地は公式表示で確認）、価格と支払条件、公式情報の更新日を確認してください。本サイトは取引の仲介・保証を行いません。'));
+  };
+  purpose.addEventListener('change', draw);
+  pref.addEventListener('change', draw);
+  keyword.addEventListener('input', draw);
+  draw();
+  page.append(purpose, pref, keyword, box);
+}
+
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/producers')) categorySearch('生産者・産地検索', '生産量や在庫量などの機密情報は、事業者本人が公開を選択した場合のみ取り扱います。', PRODUCERS, '生産者で検索（例：漁業）');
@@ -811,6 +944,7 @@ function route(): void {
   else if (hash.startsWith('#/dashboard')) void renderDashboard();
   else if (hash.startsWith('#/map')) void renderFoodMap();
   else if (hash.startsWith('#/register')) renderRegister();
+  else if (hash.startsWith('#/matching')) void renderMatching();
   else if (hash.startsWith('#/regions')) renderRegions();
   else if (hash.startsWith('#/bookmarks')) renderBookmarks();
   else if (hash.startsWith('#/ai')) renderAi();

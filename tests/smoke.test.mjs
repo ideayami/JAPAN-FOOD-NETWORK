@@ -63,3 +63,14 @@ test('施設データ拡充（2026-12-21）', () => {
   assert.equal(total, meta.total);
   assert.match(main, /32,631件/);
 });
+test('2026-12-22更新：マッチング候補・マップ別枠・地域連携', () => {
+  assert.match(main, /マッチング候補整理/);
+  assert.match(main, /ルールベースで整理/);
+  assert.match(main, /決済や契約の仲介も行いません/);
+  assert.match(main, /自己申告・未審査・このブラウザ内のみ/);
+  assert.match(main, /沖縄・南西諸島（別枠・縮尺別）/);
+  assert.match(main, /描画範囲外/);
+  assert.match(main, /#\/facilities\?q=/);
+  assert.match(main, /#\/matching\?pref=/);
+  assert.match(main, /hashQuery/);
+});
