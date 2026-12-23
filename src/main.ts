@@ -19,6 +19,7 @@ const SOURCES = [
   { name: '農林水産省 地理的表示（GI）登録産品一覧', url: 'https://www.maff.go.jp/j/shokusan/gi_act/register/index.html', note: 'GI登録産品176件を実データとして組み込み済み。出典明記（政府標準利用規約準拠）、取得日2026-12-20、2026-12-21に公式一覧を再確認し登録番号の最大が第179号・現行176件で変更なし' },
   { name: '総務省統計局 統計ダッシュボード', url: 'https://dashboard.e-stat.go.jp/', note: '食料自給率・飲食料品小売店数・食品営業施設数など24指標11,018件を実データとして組み込み済み。公共データ利用規約（PDL1.0）、取得日2026-12-20' },
   { name: 'data.go.jp（e-Govデータポータル）', url: 'https://data.e-gov.go.jp/data/', note: '食品関連データセットのカタログ122件（メタデータのみ）。本体の利用条件は個別確認が必要。取得日2026-12-20' },
+  { name: '環境省 食品ロスの発生量の推計値（令和5年度）', url: 'https://www.env.go.jp/press/press_00002.html', note: '食品ロス発生量の推計（平成24年度〜令和5年度、事業系・家庭系内訳）を食品ロス分析ページに組み込み済み。2025年6月27日公表、2026-12-23確認' },
   { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/', note: '市場・直売所・パン屋・菓子店・酒類販売店など食品関連施設32,631件の位置情報。© OpenStreetMap contributors、ODbL 1.0。取得日2026-12-20、追加取得2026-12-21' },
 ];
 
@@ -103,6 +104,7 @@ app.innerHTML = `
         <a href="#/processors">食品加工</a>
         <a href="#/distribution">卸売・物流・販売</a>
         <a href="#/loss">食品ロス</a>
+        <a href="#/loss-analysis">食品ロス分析</a>
         <a href="#/data">実データ統計</a>
         <a href="#/facilities">食品施設検索</a>
         <a href="#/extra">GI産品・食料統計</a>
@@ -165,6 +167,7 @@ function renderHome(): void {
     ['食品加工会社検索', '加工・OEM・小ロット製造', '#/processors'],
     ['卸売・物流・販売検索', '卸売・物流・販売店・飲食店', '#/distribution'],
     ['食品ロス・資源循環', '規格外農産物・フードバンク', '#/loss'],
+    ['食品ロス分析', '環境省公表の食品ロス発生量推計（令和5年度464万トン）の推移', '#/loss-analysis'],
     ['地域別食品産業情報', '47都道府県の食品産業', '#/regions'],
     ['実データ統計', '都道府県別農業産出額・食品製造業統計（農林水産省）', '#/data'],
     ['食品施設検索', '市場・直売所・青果店・鮮魚店など全国の食品関連施設', '#/facilities'],
@@ -186,6 +189,7 @@ function renderHome(): void {
     grid.append(card);
   }
   page.append(grid);
+  page.append(relatedProjectsSection());
   root.replaceChildren(page);
 }
 
@@ -688,6 +692,7 @@ async function renderDashboard(): Promise<void> {
     statCard(foodMfg ? `${fmt(foodMfg.shipmentsMillionYen[mfgIdx])}百万円` : '未表示', `食料品製造業の製造品出荷額等（${stats.mfgYears[mfgIdx]}年調査・前年実績）`),
     statCard(`${facMeta.total.toLocaleString('ja-JP')}件`, '食品関連施設（市場・直売所・食品関連店舗）'),
     statCard(`${extraMeta.counts.gi}件`, '地理的表示（GI）登録産品'),
+    statCard(`${FOOD_LOSS_TREND[FOOD_LOSS_TREND.length - 1]!.total}万トン`, `食品ロス発生量（${FOOD_LOSS_TREND[FOOD_LOSS_TREND.length - 1]!.fiscalYear}・環境省推計）`),
   );
   page.append(cards);
   page.append(el('p', 'meta', `出典：${stats.meta.agriSource}／${stats.meta.mfgSource}／取得日：${stats.meta.retrievedAt}。調査対象範囲が年により異なるため、食品製造業の単純比較には注意してください。`));
@@ -707,7 +712,7 @@ async function renderDashboard(): Promise<void> {
 
   page.append(el('h2', '', '詳しく見る'));
   const links = el('div', 'row');
-  for (const [label, href] of [['実データ統計','#\/data'],['食品施設検索','#\/facilities'],['GI産品・食料統計','#\/extra'],['全国食品マップ','#\/map']] as Array<[string,string]>) {
+  for (const [label, href] of [['実データ統計','#\/data'],['食品施設検索','#\/facilities'],['GI産品・食料統計','#\/extra'],['全国食品マップ','#\/map'],['食品ロス分析','#/loss-analysis']] as Array<[string,string]>) {
     const a = el('a', 'button secondary', label); a.href = href; links.append(a);
   }
   page.append(links);
@@ -931,12 +936,117 @@ async function renderMatching(): Promise<void> {
 }
 
 
+// ===== 食品ロス分析（環境省公表の推計値）・関連プロジェクト連携 =====
+// 出典：環境省「我が国の食品ロスの発生量の推計値（令和５年度）の公表について」（2025年6月27日公表、2026-12-23確認）
+// 事業系は食品リサイクル法に基づく事業者報告等、家庭系は市町村実態調査等をもとにした推計値。端数処理により合計と内訳が一致しない場合がある。
+const FOOD_LOSS_TREND: Array<{ fiscalYear: string; total: number; business: number; household: number }> = [
+  { fiscalYear: '平成24年度（2012年度）', total: 643, business: 331, household: 312 },
+  { fiscalYear: '平成25年度（2013年度）', total: 632, business: 330, household: 302 },
+  { fiscalYear: '平成26年度（2014年度）', total: 621, business: 339, household: 282 },
+  { fiscalYear: '平成27年度（2015年度）', total: 646, business: 357, household: 289 },
+  { fiscalYear: '平成28年度（2016年度）', total: 643, business: 352, household: 291 },
+  { fiscalYear: '平成29年度（2017年度）', total: 612, business: 328, household: 284 },
+  { fiscalYear: '平成30年度（2018年度）', total: 600, business: 324, household: 276 },
+  { fiscalYear: '令和元年度（2019年度）', total: 570, business: 309, household: 261 },
+  { fiscalYear: '令和2年度（2020年度）', total: 522, business: 275, household: 247 },
+  { fiscalYear: '令和3年度（2021年度）', total: 523, business: 279, household: 244 },
+  { fiscalYear: '令和4年度（2022年度）', total: 472, business: 236, household: 236 },
+  { fiscalYear: '令和5年度（2023年度）', total: 464, business: 231, household: 233 },
+];
+const FOOD_LOSS_SOURCE_URL = 'https://www.env.go.jp/press/press_00002.html';
+
+const RELATED_PROJECTS: Array<{ name: string; note: string; url: string }> = [
+  { name: 'JAPAN AGRI INTELLIGENCE', note: '農業・生産側の全国データ（生産者・産地の確認に）', url: 'https://japan-agri-intelligence.pages.dev' },
+  { name: 'JAPAN MARINE INTELLIGENCE', note: '水産・漁業の全国データ（水産物の確認に）', url: 'https://japan-marine-intelligence.pages.dev' },
+  { name: 'JAPAN LOGISTICS INTELLIGENCE', note: '物流・配送の全国データ（食品輸送の確認に）', url: 'https://japan-logistics-intelligence.pages.dev' },
+  { name: 'JAPAN CONSUMER INTELLIGENCE', note: '消費者保護・商品安全（回収情報は公式発表を優先）', url: 'https://japan-consumer-intelligence.pages.dev' },
+  { name: 'JAPAN RESOURCE LOOP', note: '資源循環（食品副産物・再資源化の確認に）', url: 'https://japan-resource-loop.pages.dev' },
+  { name: 'JAPAN TRADE INTELLIGENCE', note: '貿易の全国データ（食品輸出入の確認に）', url: 'https://japan-trade-intelligence.pages.dev' },
+  { name: 'JAPAN ECO INTELLIGENCE', note: '環境の全国データ（食品ロスと環境負荷の確認に）', url: 'https://japan-eco-intelligence.pages.dev' },
+];
+
+function relatedProjectsSection(): HTMLElement {
+  const wrap = el('section', '');
+  wrap.append(el('h2', '', '関連プロジェクト連携'));
+  wrap.append(el('p', '', '食に関係する全国プラットフォームへのリンクです。各サイトのデータ・出典・確認状態はリンク先で確認してください。本サイトが他サイトの内容の正確性や食品の安全性を保証するものではありません。'));
+  const grid = el('div', 'card-grid');
+  for (const proj of RELATED_PROJECTS) {
+    const card = el('article', 'card');
+    const link = el('a', 'button secondary', 'サイトを開く');
+    link.href = proj.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    card.append(el('h3', '', proj.name), el('p', '', proj.note), link);
+    grid.append(card);
+  }
+  wrap.append(grid);
+  return wrap;
+}
+
+function renderLossAnalysis(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '食品ロス分析（公式推計）'), notice());
+  page.append(el('p', '', '環境省が公表した食品ロス発生量の推計値（事業系は食品リサイクル法に基づく事業者からの報告等、家庭系は市町村に対する実態調査等がもと）を表示します。推計値であり、個別の事業者・食品の安全性や廃棄状況を示すものではありません。'));
+  const latest = FOOD_LOSS_TREND[FOOD_LOSS_TREND.length - 1]!;
+  const prev = FOOD_LOSS_TREND[FOOD_LOSS_TREND.length - 2]!;
+  const first = FOOD_LOSS_TREND[0]!;
+  const pct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+  const cards = el('div', 'card-grid');
+  cards.append(
+    statCard(`${latest.total}万トン`, `食品ロス発生量（${latest.fiscalYear}・推計）`),
+    statCard(`${latest.business}万トン`, 'うち事業系食品ロス（推計）'),
+    statCard(`${latest.household}万トン`, 'うち家庭系食品ロス（推計）'),
+    statCard(pct((latest.total - prev.total) / prev.total * 100), '前年度比（加工計算）'),
+    statCard(pct((latest.total - first.total) / first.total * 100), `${first.fiscalYear}比（加工計算）`),
+  );
+  page.append(cards);
+  page.append(el('p', 'meta', '出典：環境省「我が国の食品ロスの発生量の推計値（令和５年度）の公表について」（2025年6月27日公表、2026-12-23確認）。端数処理により合計と内訳の計が一致しない場合があります。前年度比・基準年度比は公表値からの加工計算です。'));
+  page.append(el('h2', '', '食品ロス発生量の推移（単位：万トン）'));
+  const max = Math.max(...FOOD_LOSS_TREND.map(r => r.total), 1);
+  page.append(table(['年度', '計', 'うち事業系', 'うち家庭系', '前年度差（加工計算）', '事業系の割合（加工計算）', '規模'],
+    FOOD_LOSS_TREND.map((r, i) => [
+      r.fiscalYear, String(r.total), String(r.business), String(r.household),
+      i === 0 ? '—' : `${r.total - FOOD_LOSS_TREND[i - 1]!.total >= 0 ? '+' : ''}${r.total - FOOD_LOSS_TREND[i - 1]!.total}`,
+      `${(r.business / r.total * 100).toFixed(1)}%`,
+      '█'.repeat(Math.max(1, Math.round(r.total / max * 20))),
+    ])));
+  page.append(el('h2', '', '削減目標（公式方針）'));
+  page.append(el('p', '', '食品ロス削減推進法に基づく基本的な方針（令和7年3月25日閣議決定）では、家庭系食品ロスは2000年度比で2030年度までに半減（早期達成を目指す）、事業系食品ロスは2000年度比で2030年度までに60％削減の目標が定められています。2000年度の数値はこのページの推計表には含まれていないため、達成率はここでは計算しません（未確認として扱い、推測補完しません）。'));
+  const csvBtn = el('button', 'button secondary', '推移表を出典付きCSVで保存');
+  csvBtn.type = 'button';
+  csvBtn.addEventListener('click', () => {
+    const lines = [
+      '# 出典：環境省「我が国の食品ロスの発生量の推計値（令和５年度）の公表について」（2025年6月27日公表）',
+      `# ${FOOD_LOSS_SOURCE_URL}`,
+      '# 推計値。端数処理により合計と内訳の計が一致しない場合があります。前年度差・事業系割合は加工計算です。',
+      '年度,計（万トン）,うち事業系（万トン）,うち家庭系（万トン）,前年度差（万トン・加工計算）,事業系の割合（%・加工計算）',
+      ...FOOD_LOSS_TREND.map((r, i) => [r.fiscalYear, r.total, r.business, r.household,
+        i === 0 ? '' : r.total - FOOD_LOSS_TREND[i - 1]!.total,
+        (r.business / r.total * 100).toFixed(1)].join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'japan-food-loss-trend.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  const srcLink = el('a', 'button secondary', '環境省の公式ページを開く');
+  srcLink.href = FOOD_LOSS_SOURCE_URL; srcLink.target = '_blank'; srcLink.rel = 'noopener noreferrer';
+  const lossLink = el('a', 'button secondary', '食品ロス・資源循環のカテゴリを見る');
+  lossLink.href = '#/loss';
+  const links = el('div', 'row');
+  links.append(csvBtn, srcLink, lossLink);
+  page.append(links);
+  page.append(relatedProjectsSection());
+  root.replaceChildren(page);
+}
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/producers')) categorySearch('生産者・産地検索', '生産量や在庫量などの機密情報は、事業者本人が公開を選択した場合のみ取り扱います。', PRODUCERS, '生産者で検索（例：漁業）');
   else if (hash.startsWith('#/foods')) categorySearch('食品・食材検索', '用途・加工方法・原材料・産地・供給時期から検索できる構造を目指します。', FOODS, '食品で検索（例：水産物）');
   else if (hash.startsWith('#/processors')) categorySearch('食品加工・製造ネットワーク', '事業者が公開した対応可能な加工内容を中心に掲載します。', PROCESSORS, '加工で検索（例：OEM）');
   else if (hash.startsWith('#/distribution')) categorySearch('卸売・物流・販売ネットワーク', '温度管理や輸送品質は、事業者の申告内容と確認済み情報を区別します。', DISTRIBUTION, '流通で検索（例：冷蔵）');
+  else if (hash.startsWith('#/loss-analysis')) renderLossAnalysis();
   else if (hash.startsWith('#/loss')) categorySearch('食品ロス・資源循環', '食品の安全性・保存状態・期限を確認できない場合は、譲渡や販売の対象として扱いません。', LOSS, '食品ロスで検索（例：フードバンク）');
   else if (hash.startsWith('#/data')) void renderData();
   else if (hash.startsWith('#/facilities')) void renderFacilities();
