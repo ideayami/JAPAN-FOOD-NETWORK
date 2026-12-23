@@ -74,3 +74,19 @@ test('2026-12-22更新：マッチング候補・マップ別枠・地域連携'
   assert.match(main, /#\/matching\?pref=/);
   assert.match(main, /hashQuery/);
 });
+test('2026-12-23更新：食品ロス分析・関連プロジェクト連携・ダッシュボード拡充', () => {
+  assert.match(main, /食品ロス分析（公式推計）/);
+  assert.match(main, /env\.go\.jp\/press\/press_00002\.html/);
+  assert.match(main, /達成率はここでは計算しません/);
+  assert.match(main, /推移表を出典付きCSVで保存/);
+  assert.match(main, /関連プロジェクト連携/);
+  assert.match(main, /japan-agri-intelligence\.pages\.dev/);
+  assert.match(main, /japan-consumer-intelligence\.pages\.dev/);
+  assert.match(main, /#\/loss-analysis/);
+  const rows = [...main.matchAll(/fiscalYear: '[^']+', total: (\d+), business: (\d+), household: (\d+)/g)];
+  assert.equal(rows.length, 12);
+  for (const [, total, business, household] of rows) {
+    assert.ok(Math.abs(Number(total) - Number(business) - Number(household)) <= 1);
+  }
+  assert.match(main, /total: 464, business: 231, household: 233/);
+});
